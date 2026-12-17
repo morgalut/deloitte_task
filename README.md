@@ -1,0 +1,288 @@
+# Airport Investment Intelligence
+
+A chat app for an airport investment analyst. It answers questions about US airports from public aviation
+data and shows, for every answer, the airports and period covered, the assumptions, the limitations and the
+sources.
+
+It answers four kinds of question:
+
+| Example question | What the app calculates |
+|---|---|
+| What is the percentage of long haul flights out of Anchorage airport? | Share of departures flying 3,000+ miles, for passenger, cargo and all services, with 2,500 and 3,500 mile alternatives |
+| Compare LA and Santa Ana airport congestion levels. | Delay and cancellation rates over the same period and definitions, plus legal traffic limits |
+| Which airports in New England are strong candidates for terminal expansion? | A pressure screening score per airport, how it is built, and which evidence is missing |
+| What is the unmet flight demand in SFO airport and why? | Scheduled flights not flown, seats filled, reported delay causes, and why latent demand cannot be measured |
+
+Follow-up questions keep the context, for example "what about 2500 miles?" or "same period, add BOS".
+
+## Design
+
+```mermaid
+flowchart LR
+  UI["React chat page"] -->|REST + live events| API["FastAPI"]
+  API --> Agent["LangGraph workflow"]
+  Agent -->|1. understand the question| LLM["Gemini"]
+  Agent -->|2. calculate| Calc["Python calculations"]
+  Calc --> DB[("PostgreSQL snapshot")]
+  Agent -->|3. word the answer| LLM
+  Ingest["scripts/ingest.py"] -->|download, check, load| DB
+  Sources["BTS, FAA, DataSF, NOAA"] --> Ingest
+```
+
+**The AI never calculates.** Gemini only does two things:
+1. It turns the question into a small fixed plan: kind of question, airports, year, distance threshold.
+2. It writes one or two sentences explaining a result that has already been calculated.
+
+Every number comes from Python code reading the database. A checker rejects any explanation that adds
+figures, comparisons or causes not in the result; the app then shows the calculated summary only. Without a
+Gemini key, or when Gemini is overloaded, the example questions still work.
+
+**A question goes through these steps**, each stored as an event and shown live in the page:
+`request.started` → `plan.created` → `tool.started` → `tool.completed` → `answer.validated` → `request.completed`.
+
+**Code layout**, with dependencies pointing inwards (checked by `tests/unit/test_architecture.py`):
+
+| Folder | Contains |
+|---|---|
+| `src/airport_intel/domain/` | Data shapes, metric arithmetic, scoring policies. No outside libraries. |
+| `src/airport_intel/application/` | The four analyses: `long_haul.py`, `compare_airports.py`, `rank_airports.py`, `demand_analysis.py` |
+| `src/airport_intel/infrastructure/` | Source downloads, PostgreSQL queries, Gemini adapter, run event store |
+| `src/airport_intel/agent/` | LangGraph workflow, planner, prompts, answer checker |
+| `src/airport_intel/presentation/api/` | One file per API endpoint |
+| `src/airport_intel/main.py` | Starts the FastAPI app |
+| `frontend/` | React + TypeScript chat page |
+
+### Key decisions
+
+- **Missing is never zero.** A value that is not reported stays empty and is labelled "Not available".
+- **Counts first, ratios second.** Rates are sums divided by sums (for example passengers ÷ seats), never
+  averages of averages.
+- **One snapshot per answer.** Data is loaded as a versioned snapshot; every answer names it, and the same
+  snapshot always gives the same answer.
+- **The screening score is not an investment verdict.** It flags growth, full planes and delays. No public
+  source here measures terminal capacity, so expansion feasibility is reported as "insufficient data".
+- **Latent demand is not estimated.** Public records only show trips that happened; the SFO answer explains
+  what data would be needed.
+
+### New England screening score (`screen-v1`)
+
+Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
+
+| Indicator | 0 points at | 100 points at |
+|---|---|---|
+| Passenger growth on the previous year | 0% | 15% |
+| Seats filled | 70% | 95% |
+| FAA forecast growth per year, next 5 years | 0% | 6% |
+| Departures delayed 15+ minutes | 10% | 35% |
+
+- Airports need at least 10,000 departing passengers a year, the FAA's threshold for a primary airport.
+- The delay rate is used only when delay records cover at least half of an airport's departures.
+- An airport missing any indicator gets no score rather than a score with zeros. A separate two-indicator
+  ranking (growth and seats filled, 50% each) covers every airport.
+- "Rank range" shows the best and worst rank when each indicator in turn gets double weight.
+- These bounds and weights are engineering assumptions, not industry standards.
+
+## Data
+
+| Source | What it gives | Rows loaded | Period |
+|---|---|---:|---|
+| [BTS T-100 Segment](https://www.transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=Nv4+Pn44vr45&gnoyr_VQ=FMG) | Monthly departures, seats, passengers and distance per route and airline | 222,625 | 2024–2025 |
+| [BTS On-Time Performance](https://www.transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=b0-gvzr&gnoyr_VQ=FGJ) | Every domestic flight of the larger US airlines: delays, cancellations, causes | 1,747,413 | 2025 |
+| [FAA Terminal Area Forecast](https://taf.faa.gov/) | Official yearly passengers, history and forecast, by fiscal year | 22,207 | to 2055 |
+| [DataSF passenger statistics](https://data.sf.gov/Transportation/Air-Traffic-Passenger-Statistics/rkru-6vcg) | SFO monthly passengers (REST API) | 304 | 2018–Aug 2026 |
+| [NOAA Aviation Weather API](https://aviationweather.gov/data/api/) | Airport ICAO codes and coordinates (REST API) | – | current |
+| [John Wayne Airport settlement](https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/) | SNA passenger caps, quoted by hand in `data/facts/verified_facts.json` | 4 facts | to 2030 |
+
+- **States loaded:** the six New England states (CT, MA, ME, NH, RI, VT), Alaska and California.
+- **Raw files:** downloads are kept in `data/raw/` (about 360 MB, not in git), named by content hash. Running
+  the ingest again reuses them and adds no rows.
+- **Bad rows:** any are set aside in `raw.quarantine`, not dropped silently.
+- **SFO runway capacity:** not loaded, because the official SFO page could not be read automatically.
+
+Checked against independent measurements (`tests/integration/`):
+- **Anchorage 2025:** 999 of 36,053 scheduled passenger departures were long-haul (2.77%). The share was
+  48.13% for cargo and 31.03% for all services.
+- **LAX vs SNA, January 2025:**
+
+  | | LAX | SNA |
+  |---|---|---|
+  | Departures delayed | 13.85% | 15.82% |
+  | Departures cancelled | 1.04% | 1.73% |
+
+## Run it locally
+
+Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
+
+```bash
+cd airport-intelligence
+cp .env.example .env              # then add GEMINI_API_KEY (optional: the example questions work without it)
+docker compose up -d --wait       # PostgreSQL on 127.0.0.1:5440
+uv sync                           # Python 3.12 and packages
+uv run alembic upgrade head       # create the tables
+uv run python -m scripts.ingest   # download and load the data: first run about 3 minutes, then about 2 seconds
+```
+
+Start the API and the chat page in two terminals:
+
+```bash
+uv run uvicorn airport_intel.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+cd frontend && npm ci && npm run dev    # open http://localhost:5173
+```
+
+API documentation with a "Try it out" button for every endpoint: http://127.0.0.1:8000/docs
+
+### Settings (`.env`)
+
+| Setting | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Gemini key. Leave empty to run without AI wording. |
+| `GEMINI_MODEL` | Main model, default `gemini-3.5-flash` |
+| `GEMINI_FALLBACK_MODEL` | Tried when the main model is overloaded or slow, default `gemini-3.5-flash-lite` |
+| `DATABASE_URL` | PostgreSQL connection |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Tracing; not connected in the app yet |
+
+If BTS is down, download the ZIP by hand from the BTS page and import it:
+
+```bash
+uv run python -m scripts.ingest --import-file BTS_T100 AK-2025 ~/Downloads/T100.zip
+uv run python -m scripts.ingest
+```
+
+## Tests
+
+```bash
+uv run pytest                 # 139 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest tests/unit      # unit tests only, no database needed
+uv run ruff check src tests   # code style
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm run build                 # type check and build
+npm run lint
+npx playwright install chromium   # once
+npm run test:e2e              # 15 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+```
+
+The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
+a Chromium you already have, set its path: `CHROMIUM_PATH=/path/to/chrome npm run test:e2e`.
+
+| Test file | Checks |
+|---|---|
+| `tests/integration/test_snapshot.py` | Loaded data matches independent figures; a second ingest changes nothing |
+| `tests/integration/test_long_haul_snapshot.py` | Anchorage long-haul figures at 2,500 / 3,000 / 3,500 miles |
+| `tests/integration/test_step5_snapshot.py` | LAX vs SNA, New England ranking, SFO demand on real data |
+| `tests/integration/test_api.py` | Every endpoint, errors, idempotency, live event replay |
+| `tests/unit/test_providers.py` | Download retries, blocked hosts, bad files, schema changes |
+| `tests/unit/test_long_haul.py`, `test_statistics.py`, `test_scoring.py` | Formulas, boundaries such as 2,999 / 3,000 / 3,001 miles, missing values |
+| `tests/unit/test_agent.py`, `test_grounding.py`, `test_agent_review_regressions.py` | Planning, follow-ups, model offline, invented numbers rejected, prompt injection |
+| `tests/unit/test_architecture.py` | Layers only import inwards |
+| `frontend/e2e/chat.spec.ts` | Chat page with test fixtures: answers, threshold change, errors, reload, 360 px width |
+
+## Test the API with curl
+
+With the API running on port 8000. Requests need `python3` only to read ids from the JSON replies.
+
+```bash
+API=http://127.0.0.1:8000
+
+# Health and loaded data
+curl $API/health
+curl $API/ready
+curl $API/api/data/status
+curl "$API/api/airports?search=anchorage"
+curl "$API/api/airports?region=New%20England"
+
+# Start a conversation
+SID=$(curl -s -X POST $API/api/sessions | python3 -c 'import sys,json; print(json.load(sys.stdin)["session_id"])')
+
+# Ask a question in plain English (uses Gemini)
+RID=$(curl -s -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "What is the percentage of long haul flights out of Anchorage airport?"}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["run_id"])')
+
+# Watch the steps live (ends when the run finishes), then read the answer
+curl -N $API/api/runs/$RID/events
+curl $API/api/runs/$RID
+
+# A follow-up in the same conversation keeps airport and year
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "what about 2500 miles?"}'
+
+# The whole conversation
+curl $API/api/sessions/$SID/messages
+```
+
+Run a calculation directly, without Gemini, with `tool_request`:
+
+```bash
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "ANC long haul", "tool_request": {"tool": "long_haul", "args": {"airport": "ANC", "year": 2025, "threshold_miles": 3000}}}'
+
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "LAX vs SNA", "tool_request": {"tool": "compare", "args": {"airports": ["LAX", "SNA"], "year": 2025}}}'
+
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "New England", "tool_request": {"tool": "rank", "args": {"region": "New England", "year": 2025}}}'
+
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "SFO demand", "tool_request": {"tool": "demand", "args": {"airport": "SFO", "year": 2025}}}'
+```
+
+Each call returns `{"run_id": ..., "state": "STARTED"}`. Read the result with `curl $API/api/runs/<run_id>`.
+
+Errors are plain JSON:
+
+```bash
+curl $API/api/runs/00000000-0000-0000-0000-000000000000        # 404 unknown run
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' -d '{"message": ""}'   # 422
+```
+
+## Look at the data
+
+```bash
+docker compose exec postgres psql -U airport
+```
+
+```sql
+-- Anchorage long-haul share, scheduled passenger flights, 2025
+SELECT sum(departures_performed) FILTER (WHERE distance_miles >= 3000) AS long_haul,
+       sum(departures_performed) AS departures
+FROM core.flight_segment_month
+WHERE origin = 'ANC' AND class = 'F' AND seats > 0 AND month >= '2025-01-01';
+
+-- What each snapshot contains
+SELECT snapshot_id, created_at, is_current FROM analytics.snapshot;
+
+-- Steps of the latest question
+SELECT sequence, event_type, status, duration_ms
+FROM observability.run_event
+WHERE run_id = (SELECT run_id FROM agent.run ORDER BY started_at DESC LIMIT 1)
+ORDER BY sequence;
+```
+
+| Schema | Tables |
+|---|---|
+| `raw` | `ingest_run` (one row per downloaded file, with hash), `quarantine` (rejected rows) |
+| `core` | `flight_segment_month`, `flight_ontime`, `airport_passenger_month`, `airport_forecast_annual`, `airport` |
+| `knowledge` | `fact` (hand-checked limits with quote and source) |
+| `analytics` | `snapshot`, `snapshot_ingest` |
+| `agent` | `conversation`, `run` |
+| `observability` | `run_event` |
+
+## Known limitations
+
+- **No terminal capacity data**, so no airport can be confirmed as an expansion candidate.
+- **Delay records** cover domestic flights of the larger US airlines only; every comparison shows how much of
+  each airport they cover.
+- **The data covers** the six New England states, Alaska and California. Other airports would need their
+  states added to the ingest.
+- **Gemini's flash models are often overloaded.** The app then switches to the fallback model, or answers with
+  the calculated text only.
+- **Not built yet:** Langfuse tracing in the app, forecasting models, the structured query compiler and a
+  read-only database role.
