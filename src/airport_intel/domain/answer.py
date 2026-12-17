@@ -34,6 +34,14 @@ class ChartSpec(Contract):
     kind: Literal["count", "percent", "number"]
 
 
+class Section(Contract):
+    """A further table below the main one, e.g. a second ranking or sourced facts. Never merged with it."""
+
+    title: str
+    note: str | None = None
+    table: Table
+
+
 class ScopeView(Contract):
     airports: list[str]
     start: date
@@ -52,6 +60,7 @@ class ToolResult(Contract):
     metrics: list[ResultMetric]
     table: Table
     chart: ChartSpec | None = None
+    sections: list[Section] = Field(default_factory=list)
     assumptions: list[str]
     limitations: list[str]
     evidence: list[Evidence]

@@ -15,6 +15,8 @@ JSON shapes are defined in `src/airport_intel/domain/answer.py`. Decimals are se
 `tool_request` runs a tool directly, without the model. It is used by the example chips when no model is
 available and by the threshold control:
 `{"tool": "long_haul", "args": {"airport": "ANC", "year": 2025, "threshold_miles": 3000}}`.
+Other tools: `compare` `{"airports": ["LAX", "SNA"], "year": 2025}`, `rank`
+`{"region": "New England", "year": 2025}`, `demand` `{"airport": "SFO", "year": 2025}`.
 `threshold_miles` is 1-12000. `message` is 1-2000 characters and is always required (shown in the history).
 
 Run `state`: `STARTED`, `RUNNING`, then one of `COMPLETED`, `PARTIAL`, `FAILED`.
