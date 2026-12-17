@@ -9,7 +9,8 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from airport_intel.domain.airport import Airport
-from airport_intel.domain.contracts import Evidence
+from airport_intel.domain.contracts import Evidence, FactRecord
+from airport_intel.domain.metrics import DelayTotals, Movement
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,31 @@ class ServiceDepartures:
     unknown_distance: int  # departures on rows without a distance; not in long_haul
 
 
+@dataclass(frozen=True)
+class Traffic:
+    """Outbound scheduled passenger service (class F with seats) of one airport in one month."""
+
+    airport_id: int
+    month: date
+    passengers: int
+    seats: int
+    performed: int
+    # US carriers only: foreign carriers file no scheduled departures (always 0) in T-100.
+    us_scheduled: int
+    us_performed: int
+    foreign_performed: int
+
+
+@dataclass(frozen=True)
+class Punctuality:
+    """On-Time records of US reporting carriers, domestic flights."""
+
+    airport_id: int
+    reported: int
+    cancelled: int
+    delays: DelayTotals
+
+
 class AnalyticsRepository(Protocol):
     def current_snapshot_id(self) -> UUID | None: ...
     def snapshot_status(self) -> dict | None: ...
@@ -32,6 +58,17 @@ class AnalyticsRepository(Protocol):
                        end_exclusive: date) -> int: ...
     def departures_by_service(self, snapshot_id: UUID, airport_id: int, start: date, end_exclusive: date,
                               threshold_miles: int) -> list[ServiceDepartures]: ...
+    def monthly_traffic(self, snapshot_id: UUID, airport_ids: list[int], start: date,
+                        end_exclusive: date) -> list[Traffic]: ...
+    def punctuality(self, snapshot_id: UUID, airport_ids: list[int], start: date, end_exclusive: date,
+                    movement: Movement) -> dict[int, Punctuality]: ...
+    def delay_minutes_by_cause(self, snapshot_id: UUID, airport_id: int, start: date,
+                               end_exclusive: date) -> dict[str, int]: ...
+    def cancellations_by_reason(self, snapshot_id: UUID, airport_id: int, start: date,
+                                end_exclusive: date) -> dict[str, int]: ...
+    def official_enplanements(self, snapshot_id: UUID, codes: list[str],
+                              fiscal_years: list[int]) -> dict[tuple[str, int], int]: ...
+    def verified_facts(self, airport_code: str) -> list[FactRecord]: ...
     def evidence(self, snapshot_id: UUID, source_id: str, state: str, start: date,
                  end_exclusive: date) -> list[Evidence]: ...
 

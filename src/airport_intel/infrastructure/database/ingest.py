@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from string import capwords
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ import polars as pl
 import psycopg
 from psycopg import sql
 
+from airport_intel.domain.contracts import FactRecord
 from airport_intel.infrastructure.providers import bts, faa, noaa, socrata
 from airport_intel.infrastructure.providers.http import Artifact, RawStore, SourceError
 
@@ -151,6 +153,7 @@ def run(dsn: str, store: RawStore, states: list[str], year: int, months: range, 
                           lambda b: ((p := socrata.parse_sfo(b))[0], None, p[1])))
         loads.append(load(cur, taf, "core.airport_forecast_annual", None, lambda b: (taf_df, None, taf_rows)))
         _upsert_airports(cur, t100, names, geo)
+        load_facts(cur)
         sid, created = publish(cur, loads, gaps)
     return sid, created, loads
 
@@ -161,3 +164,18 @@ def _drop_city(p):
 
 def _drop_states(p):
     return p[0].drop("origin_state", "dest_state"), p[1], p[2]
+
+
+FACTS = Path(__file__).resolve().parents[4] / "data" / "facts" / "verified_facts.json"
+
+
+def load_facts(cur: psycopg.Cursor, path: Path = FACTS) -> int:
+    """Hand-checked facts with quote and source. Validated as FactRecord; replaces the previous set."""
+    facts = json.loads(path.read_text())
+    for f in facts:
+        FactRecord.model_validate({k: v for k, v in f.items() if k != "fact_id"})
+    cur.execute("DELETE FROM knowledge.fact")
+    cur.executemany("INSERT INTO knowledge.fact VALUES (%s,%s,%s,%s)",
+                    [(f["fact_id"], json.dumps({k: v for k, v in f.items() if k != "fact_id"}), f["status"],
+                      f["extraction_version"].removeprefix("manual-")) for f in facts])
+    return len(facts)

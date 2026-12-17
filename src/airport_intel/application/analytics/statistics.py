@@ -1,24 +1,8 @@
 """Traffic and punctuality KPIs on already aggregated counts (design section 6)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal
-from typing import Literal
-
 from airport_intel.domain.contracts import MetricValue
-from airport_intel.domain.metrics import Number, count, ratio
-
-Movement = Literal["departure", "arrival"]
-
-
-@dataclass(frozen=True)
-class DelayTotals:
-    """Sums over eligible flights only: completed, not diverted, with a valid 15-minute delay flag."""
-
-    eligible: int
-    delayed: int  # 15 minutes late or more
-    late_minutes: Decimal | None  # over all eligible flights, early ones counted as 0
-    delayed_minutes: Decimal | None  # over the delayed flights only
+from airport_intel.domain.metrics import DelayTotals, Movement, Number, count, ratio
 
 
 def seat_occupancy(passengers: Number, seats: Number, **kw) -> MetricValue:

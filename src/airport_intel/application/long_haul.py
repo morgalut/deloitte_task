@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import date
 from uuid import UUID
 
+from airport_intel.application.periods import cell, check_months, percent, period_label
 from airport_intel.application.ports import AnalyticsRepository, ServiceDepartures
 from airport_intel.domain.airport import Airport
 from airport_intel.domain.answer import ChartSpec, Column, ResultMetric, ScopeView, Table, ToolResult
-from airport_intel.domain.errors import AnalysisError, PeriodNotCovered, UnknownAirport
+from airport_intel.domain.errors import AnalysisError, UnknownAirport
 from airport_intel.domain.metrics import ratio
 
 SOURCE = "BTS_T100"
@@ -41,9 +41,9 @@ def calculate_long_haul(repo: AnalyticsRepository, *, snapshot_id: UUID, airport
     airport = repo.get_airport(airport_code.strip().upper())
     if airport is None:
         raise UnknownAirport(f"Airport '{airport_code}' is not in the loaded data.")
-    _check_period(repo, snapshot_id, airport, start, end_exclusive)
+    check_months(repo, snapshot_id, SOURCE, airport, start, end_exclusive)
 
-    period = _period_label(start, end_exclusive)
+    period = period_label(start, end_exclusive)
     evidence = repo.evidence(snapshot_id, SOURCE, airport.state, start, end_exclusive)
     thresholds = sorted({*SENSITIVITY_MILES, threshold_miles})
     by_threshold = {t: repo.departures_by_service(snapshot_id, airport.airport_id, start, end_exclusive, t)
@@ -63,8 +63,8 @@ def calculate_long_haul(repo: AnalyticsRepository, *, snapshot_id: UUID, airport
         chosen = shares[threshold_miles]
         metrics[p.key] = ResultMetric(label=f"Long-haul share: {p.label.lower()}", **chosen.model_dump())
         rows.append({"service": p.label, "departures": known, "long_haul": int(chosen.numerator),
-                     "share": _cell(chosen.value), "unknown_distance": unknown,
-                     **{f"share_{t}": _cell(m.value) for t, m in shares.items() if t != threshold_miles}})
+                     "share": cell(chosen.value), "unknown_distance": unknown,
+                     **{f"share_{t}": cell(m.value) for t, m in shares.items() if t != threshold_miles}})
 
     unknown_total = rows[-1]["unknown_distance"]
     headline, everything = metrics["scheduled_pax"], metrics["all_reported"]
@@ -112,61 +112,6 @@ def calculate_long_haul(repo: AnalyticsRepository, *, snapshot_id: UUID, airport
         limitations=limitations, evidence=evidence)
 
 
-def _check_period(repo: AnalyticsRepository, snapshot_id: UUID, airport: Airport, start: date,
-                  end: date) -> None:
-    if end <= start:
-        raise AnalysisError("The end of the period must be after its start.")
-    if start.day != 1 or end.day != 1:
-        raise PeriodNotCovered("This data is monthly, so the period must consist of whole calendar months.")
-    wanted = (end.year - start.year) * 12 + end.month - start.month
-    found = repo.covered_months(snapshot_id, SOURCE, airport.airport_id, start, end)
-    if found < wanted:
-        raise PeriodNotCovered(f"Flight data for {airport.name} ({airport.code}) covers {found} of the "
-                               f"{wanted} months in {_period_label(start, end)}. "
-                               f"{_available(repo, snapshot_id, airport.state)}")
-
-
-def _available(repo: AnalyticsRepository, snapshot_id: UUID, state: str) -> str:
-    status = repo.snapshot_status() or {}
-    parts = []
-    if str(status.get("snapshot_id")) == str(snapshot_id):
-        source = status.get("coverage", {}).get("sources", {}).get(SOURCE, {})
-        parts = sorted((p["first"], p["last"]) for p in source.get("partitions", [])
-                       if p["key"].startswith(f"{state}-") and p["first"] and p["last"])
-    if not parts:
-        return "No other period is available for this airport."
-    spans: list[list[date]] = []
-    for first, last in parts:
-        begin, end = date.fromisoformat(first), _next_month(date.fromisoformat(last))
-        if spans and begin <= spans[-1][1]:
-            spans[-1][1] = max(end, spans[-1][1])
-        else:
-            spans.append([begin, end])
-    return f"Available: {', '.join(_period_label(*s) for s in spans)}."
-
-
-def _next_month(d: date) -> date:
-    return (d.replace(day=1) + timedelta(days=32)).replace(day=1)
-
-
-def _period_label(start: date, end_exclusive: date) -> str:
-    last = end_exclusive - timedelta(days=1)
-    if start.month == 1 and last.month == 12:
-        first, final = str(start.year), str(last.year)
-    else:
-        first, final = f"{start:%B %Y}", f"{last:%B %Y}"
-    return first if first == final else f"{first} to {final}"
-
-
-def _cell(value: Decimal | None) -> float | None:
-    return None if value is None else float(value)
-
-
-def _percent(value: Decimal) -> str:
-    # A few long-haul flights among thousands must not read as none.
-    return "less than 0.1%" if 0 < value < Decimal("0.0005") else f"{value * 100:.1f}%"
-
-
 def _summary(airport: Airport, period: str, threshold: int, m: dict[str, ResultMetric]) -> str:
     where = f"{airport.name} ({airport.code})"
     when = f"From {period}" if " to " in period else f"In {period}"
@@ -179,10 +124,10 @@ def _summary(airport: Airport, period: str, threshold: int, m: dict[str, ResultM
         first = (f"{when}, {where} had no scheduled passenger departures with a known distance, so their "
                  f"long-haul share ({definition}) cannot be calculated.")
     else:
-        first = (f"{when}, {_percent(pax.value)} of scheduled passenger departures from {where} were "
+        first = (f"{when}, {percent(pax.value)} of scheduled passenger departures from {where} were "
                  f"long-haul, defined here as {definition} ({pax.numerator:,} of {pax.denominator:,}).")
-    total = f"{_percent(everything.value)} for all reported flights, including cargo and charter"
+    total = f"{percent(everything.value)} for all reported flights, including cargo and charter"
     if cargo.value is None:
         return (f"{first} The share was {total}; no scheduled cargo departures with a known distance were "
                 "reported.")
-    return f"{first} The share was {_percent(cargo.value)} for scheduled cargo flights and {total}."
+    return f"{first} The share was {percent(cargo.value)} for scheduled cargo flights and {total}."

@@ -6,10 +6,11 @@ from uuid import UUID
 
 from sqlalchemy import Engine, text
 
-from airport_intel.application.ports import ServiceDepartures
+from airport_intel.application.ports import Punctuality, ServiceDepartures, Traffic
 from airport_intel.domain.airport import REGIONS, Airport
-from airport_intel.domain.contracts import Evidence
+from airport_intel.domain.contracts import Evidence, FactRecord
 from airport_intel.domain.errors import AnalysisError
+from airport_intel.domain.metrics import DelayTotals, Movement
 
 IN_SNAPSHOT = "ingest_id IN (SELECT ingest_id FROM analytics.snapshot_ingest WHERE snapshot_id = :sid)"
 # T-100 is downloaded per origin state ("AK-2025"); the other sources are not split by state.
@@ -95,6 +96,70 @@ class PostgresAnalyticsRepository:
                           sid=snapshot_id, airport_id=airport_id, start=start, end=end_exclusive,
                           threshold=threshold_miles)
         return [ServiceDepartures(cls, seats, *map(int, counts)) for cls, seats, *counts in rows]
+
+    def monthly_traffic(self, snapshot_id: UUID, airport_ids: list[int], start: date,
+                        end_exclusive: date) -> list[Traffic]:
+        # DATA_SOURCE: first letter D/I = domestic/international, second U/F = US/foreign carrier.
+        us = "FILTER (WHERE data_source IN ('DU', 'IU'))"
+        rows = self._rows(f"""
+            SELECT origin_id, month, sum(passengers), sum(seats), sum(departures_performed),
+                   coalesce(sum(departures_scheduled) {us}, 0), coalesce(sum(departures_performed) {us}, 0),
+                   coalesce(sum(departures_performed) FILTER (WHERE data_source IN ('DF', 'IF')), 0)
+            FROM core.flight_segment_month
+            WHERE {IN_SNAPSHOT} AND origin_id = ANY(:ids) AND month >= :start AND month < :end
+              AND class = 'F' AND seats > 0
+            GROUP BY 1, 2 ORDER BY 1, 2""",
+                          sid=snapshot_id, ids=airport_ids, start=start, end=end_exclusive)
+        return [Traffic(aid, month, *map(int, sums)) for aid, month, *sums in rows]
+
+    def punctuality(self, snapshot_id: UUID, airport_ids: list[int], start: date, end_exclusive: date,
+                    movement: Movement) -> dict[int, Punctuality]:
+        side, p = ("origin_id", "dep") if movement == "departure" else ("dest_id", "arr")
+        rows = self._rows(f"""
+            -- reported and cancelled give the cancellation rate; ok marks the flights a delay rate counts.
+            SELECT airport_id, count(*), count(*) FILTER (WHERE cancelled),
+                   count(*) FILTER (WHERE ok), coalesce(sum(flag) FILTER (WHERE ok), 0),
+                   sum(greatest(delay, 0)) FILTER (WHERE ok), sum(delay) FILTER (WHERE ok AND flag = 1)
+            FROM (SELECT {side} AS airport_id, cancelled, {p}_del15 AS flag,
+                         {p}_delay::numeric AS delay,
+                         NOT cancelled AND NOT diverted AND {p}_del15 IS NOT NULL AS ok
+                  FROM core.flight_ontime
+                  WHERE {IN_SNAPSHOT} AND {side} = ANY(:ids)
+                    AND flight_date >= :start AND flight_date < :end) f
+            GROUP BY 1""", sid=snapshot_id, ids=airport_ids, start=start, end=end_exclusive)
+        return {r[0]: Punctuality(r[0], r[1], r[2], DelayTotals(r[3], int(r[4]), r[5], r[6]))
+                for r in rows}
+
+    def delay_minutes_by_cause(self, snapshot_id: UUID, airport_id: int, start: date,
+                               end_exclusive: date) -> dict[str, int]:
+        causes = ("carrier", "weather", "nas", "security", "late_aircraft")
+        row = self._rows(f"""
+            SELECT {", ".join(f"sum({c}_delay::numeric)" for c in causes)} FROM core.flight_ontime
+            WHERE {IN_SNAPSHOT} AND dest_id = :aid AND flight_date >= :start AND flight_date < :end
+              AND NOT cancelled AND NOT diverted AND arr_del15 = 1""",
+                         sid=snapshot_id, aid=airport_id, start=start, end=end_exclusive)[0]
+        return {c: int(v) for c, v in zip(causes, row, strict=True) if v is not None}
+
+    def cancellations_by_reason(self, snapshot_id: UUID, airport_id: int, start: date,
+                                end_exclusive: date) -> dict[str, int]:
+        return {code or "unknown": n for code, n in self._rows(f"""
+            SELECT cancellation_code, count(*) FROM core.flight_ontime
+            WHERE {IN_SNAPSHOT} AND origin_id = :aid AND flight_date >= :start AND flight_date < :end
+              AND cancelled GROUP BY 1 ORDER BY 2 DESC, 1""",
+                          sid=snapshot_id, aid=airport_id, start=start, end=end_exclusive)}
+
+    def official_enplanements(self, snapshot_id: UUID, codes: list[str],
+                              fiscal_years: list[int]) -> dict[tuple[str, int], int]:
+        return {(code, fy): v for code, fy, v in self._rows(f"""
+            SELECT airport_code, fiscal_year, value FROM core.airport_forecast_annual
+            WHERE {IN_SNAPSHOT} AND metric = 'enplanements' AND airport_code = ANY(:codes)
+              AND fiscal_year = ANY(:years)""", sid=snapshot_id, codes=codes, years=fiscal_years)}
+
+    def verified_facts(self, airport_code: str) -> list[FactRecord]:
+        return [FactRecord.model_validate(r) for (r,) in self._rows(
+            """SELECT record FROM knowledge.fact
+               WHERE status = 'verified' AND record->>'airport_code' = :code ORDER BY fact_id""",
+            code=airport_code)]
 
     def evidence(self, snapshot_id: UUID, source_id: str, state: str, start: date,
                  end_exclusive: date) -> list[Evidence]:

@@ -1,11 +1,24 @@
 """Pure KPI arithmetic: aggregate counts first, divide second, never turn missing into zero."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from .contracts import MetricValue
 
 Number = int | Decimal | None
+Movement = Literal["departure", "arrival"]
+
+
+@dataclass(frozen=True)
+class DelayTotals:
+    """Sums over eligible flights only: completed, not diverted, with a valid 15-minute delay flag."""
+
+    eligible: int
+    delayed: int  # 15 minutes late or more
+    late_minutes: Decimal | None  # over all eligible flights, early ones counted as 0
+    delayed_minutes: Decimal | None  # over the delayed flights only
 
 
 def ratio(metric_id: str, numerator: Number, denominator: Number, *, unit: str = "fraction",

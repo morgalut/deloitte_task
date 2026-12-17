@@ -1,0 +1,46 @@
+[
+  {
+    "fact_id": "SNA-MAP-2025",
+    "airport_code": "SNA", "metric_id": "annual_passenger_cap", "value": "11800000", "unit": "passengers per year",
+    "condition": {"counts": "passengers in all departure classes", "phase": "2014 amendment, phase 2"},
+    "period_basis": "calendar year", "valid_from": "2021-01-01", "valid_to": "2025-12-31",
+    "source_id": "SNA_RULES",
+    "source_url": "https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/",
+    "locator": "Key provisions of the 1985 Settlement Agreement and the 2003 and 2014 Amendments; Million Annual Passengers (MAP)",
+    "excerpt": "11.8 MAP through December 31, 2025.",
+    "extraction_version": "manual-2026-12-17", "status": "verified"
+  },
+  {
+    "fact_id": "SNA-MAP-2026-LOW",
+    "airport_code": "SNA", "metric_id": "annual_passenger_cap", "value": "12200000", "unit": "passengers per year",
+    "condition": {"applies_if": "11.21 million annual passengers were not served between 2021 and 2025"},
+    "period_basis": "calendar year", "valid_from": "2026-01-01", "valid_to": "2030-12-31",
+    "source_id": "SNA_RULES",
+    "source_url": "https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/",
+    "locator": "Key provisions of the 1985 Settlement Agreement and the 2003 and 2014 Amendments; Million Annual Passengers (MAP)",
+    "excerpt": "12.2 MAP from January 1, 2026 through December 31, 2030 ... IF 11.21 MAP is not served between January 1, 2021 and December 31, 2025",
+    "extraction_version": "manual-2026-12-17", "status": "verified"
+  },
+  {
+    "fact_id": "SNA-MAP-2026-HIGH",
+    "airport_code": "SNA", "metric_id": "annual_passenger_cap", "value": "12500000", "unit": "passengers per year",
+    "condition": {"applies_if": "11.21 million annual passengers were served between 2021 and 2025 and certain mitigation measures are met"},
+    "period_basis": "calendar year", "valid_from": "2026-01-01", "valid_to": "2030-12-31",
+    "source_id": "SNA_RULES",
+    "source_url": "https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/",
+    "locator": "Key provisions of the 1985 Settlement Agreement and the 2003 and 2014 Amendments; Million Annual Passengers (MAP)",
+    "excerpt": "12.5 MAP from January 1, 2026 through December 31, 2030 ... IF 11.21 MAP is served between January 1, 2021 and December 31, 2025",
+    "extraction_version": "manual-2026-12-17", "status": "verified"
+  },
+  {
+    "fact_id": "SNA-ADD-2030",
+    "airport_code": "SNA", "metric_id": "class_a_daily_departures_cap", "value": "95", "unit": "average daily departures",
+    "condition": {"applies_to": "Class A (noisier aircraft class defined by the agreement) passenger departures"},
+    "period_basis": "average day of a year", "valid_from": null, "valid_to": "2030-12-31",
+    "source_id": "SNA_RULES",
+    "source_url": "https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/",
+    "locator": "Key provisions of the 1985 Settlement Agreement and the 2003 and 2014 Amendments; Class A ADDs",
+    "excerpt": "Maximum of 95 Class A ADDs for passenger service through December 31, 2030.",
+    "extraction_version": "manual-2026-12-17", "status": "verified"
+  }
+]
