@@ -1,0 +1,33 @@
+# API contract
+
+JSON shapes are defined in `src/airport_intel/domain/answer.py`. Decimals are sent as strings.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `POST /api/sessions` | - | 201 `{session_id}` |
+| `POST /api/sessions/{id}/runs` | `{message, idempotency_key?, tool_request?}` | 202 `{run_id, state}` |
+| `GET /api/runs/{id}` | - | `{run_id, session_id, question, state, answer: Answer \| null, started_at, finished_at}` |
+| `GET /api/runs/{id}/events` | `Last-Event-ID` header | `text/event-stream` |
+| `GET /api/sessions/{id}/messages` | - | `{messages: [run, ...]}` oldest first, same shape as `GET /api/runs/{id}` |
+| `GET /api/airports` | `?search=&region=` | `{airports: [{airport_id, code, name, city, state}]}` |
+| `GET /api/data/status` | - | `{snapshot_id, created_at, coverage, model_available}`; `snapshot_id` null if nothing is loaded |
+
+`tool_request` runs a tool directly, without the model. It is used by the example chips when no model is
+available and by the threshold control:
+`{"tool": "long_haul", "args": {"airport": "ANC", "year": 2025, "threshold_miles": 3000}}`.
+`threshold_miles` is 1-12000. `message` is 1-2000 characters and is always required (shown in the history).
+
+Run `state`: `STARTED`, `RUNNING`, then one of `COMPLETED`, `PARTIAL`, `FAILED`.
+A question that cannot be answered is a `COMPLETED` or `PARTIAL` run with an explanatory answer, not an HTTP error.
+
+Errors: 422 invalid input, 404 unknown id, 409 idempotency key reused with a different message,
+503 database unavailable. Body: `{detail}`.
+
+SSE: `id:` is the sequence number, `event:` is always `run_event`, and `data:` is
+`{event_id, run_id, sequence, event_type, stage, status, ts, duration_ms, payload}`.
+Stored events are replayed after `Last-Event-ID`. The stream ends after `request.completed` or `request.failed`.
+Clients drop duplicates by `event_id`. A comment line is sent as a heartbeat every 15 s.
+
+Event types: `request.started`, `context.resolved`, `plan.created`, `llm.started`, `llm.completed`, `llm.failed`,
+`tool.started`, `tool.completed`, `tool.failed`, `answer.validated`, `request.completed`, `request.failed`.
+`llm.*` payloads carry `model`, `input_tokens`, `output_tokens` (null when unknown, never 0).

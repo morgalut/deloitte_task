@@ -1,0 +1,34 @@
+"""Interfaces the application needs. Infrastructure implements them."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Protocol
+from uuid import UUID
+
+from airport_intel.domain.airport import Airport
+from airport_intel.domain.contracts import Evidence
+
+
+@dataclass(frozen=True)
+class ServiceDepartures:
+    """Outbound performed departures for one airport, one row per (service class, has seats)."""
+
+    service_class: str  # BTS CLASS: F, G, L or P
+    has_seats: bool
+    departures: int
+    long_haul: int  # distance >= threshold
+    unknown_distance: int  # departures on rows without a distance; not in long_haul
+
+
+class AnalyticsRepository(Protocol):
+    def current_snapshot_id(self) -> UUID | None: ...
+    def snapshot_status(self) -> dict | None: ...
+    def list_airports(self, search: str | None = None, region: str | None = None) -> list[Airport]: ...
+    def get_airport(self, code: str) -> Airport | None: ...
+    def covered_months(self, snapshot_id: UUID, source_id: str, airport_id: int, start: date,
+                       end_exclusive: date) -> int: ...
+    def departures_by_service(self, snapshot_id: UUID, airport_id: int, start: date, end_exclusive: date,
+                              threshold_miles: int) -> list[ServiceDepartures]: ...
+    def evidence(self, snapshot_id: UUID, source_id: str, state: str, start: date,
+                 end_exclusive: date) -> list[Evidence]: ...
