@@ -90,7 +90,9 @@ def parse_t100(body: bytes, state: str, year: int) -> tuple[pl.DataFrame, pl.Dat
         return pl.col(c).cast(pl.Float64, strict=False).round(0).cast(pl.Int64, strict=False)
 
     df = own.select(
-        pl.date(whole("YEAR"), whole("MONTH"), 1).alias("month"),
+        # Parsing text turns an impossible month into null, which is then quarantined.
+        pl.format("{}-{}-01", pl.col("YEAR"), pl.col("MONTH").str.zfill(2)).str.to_date(
+            "%Y-%m-%d", strict=False).alias("month"),
         whole("ORIGIN_AIRPORT_ID").alias("origin_id"), pl.col("ORIGIN").alias("origin"),
         pl.col("ORIGIN_CITY_NAME").alias("origin_city"), pl.col("ORIGIN_STATE_ABR").alias("origin_state"),
         whole("DEST_AIRPORT_ID").alias("dest_id"), pl.col("DEST").alias("dest"),
