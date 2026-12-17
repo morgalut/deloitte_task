@@ -1,0 +1,57 @@
+[project]
+name = "airport-intelligence"
+version = "0.1.0"
+description = "Evidence-grounded airport analytics and investment screening"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.168.1",
+    "fastexcel>=0.22.0",
+    "google-genai>=3.11.1",
+    "httpx>=0.29.0",
+    "langchain-core>=1.9.5",
+    "langfuse>=5.3.0",
+    "langgraph>=1.3.4",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "polars>=2.2.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
+    "sqlalchemy>=2.1.10",
+    "statsmodels>=0.15.0",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/airport_intel"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+  "db: needs the local Postgres",
+  "snapshot: needs an ingested snapshot",
+  "live: calls public sources or paid APIs; opt-in",
+]
+addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 110
+src = ["src", "."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
