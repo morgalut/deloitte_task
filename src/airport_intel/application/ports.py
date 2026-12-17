@@ -6,6 +6,8 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
+from pydantic import BaseModel
+
 from airport_intel.domain.airport import Airport
 from airport_intel.domain.contracts import Evidence
 
@@ -32,3 +34,27 @@ class AnalyticsRepository(Protocol):
                               threshold_miles: int) -> list[ServiceDepartures]: ...
     def evidence(self, snapshot_id: UUID, source_id: str, state: str, start: date,
                  end_exclusive: date) -> list[Evidence]: ...
+
+
+@dataclass(frozen=True)
+class LLMReply[T: BaseModel]:
+    value: T
+    input_tokens: int | None  # None means the provider did not report it
+    output_tokens: int | None
+
+
+class LLMError(Exception):
+    """A failed model call. `reason` is a short safe code; provider messages never travel in it."""
+
+    def __init__(self, reason: str, *, retryable: bool = False, input_tokens: int | None = None,
+                 output_tokens: int | None = None):
+        super().__init__(reason)
+        self.reason, self.retryable = reason, retryable
+        self.input_tokens, self.output_tokens = input_tokens, output_tokens
+
+
+class LLMProvider(Protocol):
+    model: str
+
+    def generate[T: BaseModel](self, *, system: str, prompt: str, schema: type[T], max_output_tokens: int,
+                               timeout_s: float) -> LLMReply[T]: ...
