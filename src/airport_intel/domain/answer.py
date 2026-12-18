@@ -72,8 +72,8 @@ class Answer(Contract):
     snapshot_id: str | None
     status: Literal["ok", "partial", "insufficient_data", "clarification", "unsupported", "error"]
     text: str
-    # "model": wording by the LLM, numbers checked against `result`. "deterministic": text is result.summary
-    # or a fixed message.
+    # "model": result.summary followed by 1-2 explanatory sentences from the LLM, checked to contain no
+    # figures, comparisons or causal claims. "deterministic": text is result.summary or a fixed message.
     text_source: Literal["model", "deterministic"]
     notes: list[str] = Field(default_factory=list)  # e.g. "AI wording unavailable: no Gemini key"
     result: ToolResult | None = None

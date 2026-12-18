@@ -1,122 +1,226 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import { ApiError, createRun, createSession, getDataStatus, getMessages } from './api'
+import { Composer } from './components/Composer'
+import { EmptyState } from './components/EmptyState'
+import { RunView } from './components/RunView'
+import { formatDate } from './format'
+import { ANCHORAGE_QUESTION, ANCHORAGE_REQUEST } from './questions'
+import { loadSessionId, saveSessionId } from './session'
+import type { Run, RunRequest, ToolRequest } from './types'
 
-function App() {
-  const [count, setCount] = useState(0)
+const RECHECK_MS = 10_000
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+const newKey = () =>
+  // randomUUID exists only on https and localhost.
+  crypto.randomUUID?.() ??
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-      <div className="ticks"></div>
+const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+async function startRun(sessionId: string | null, request: RunRequest) {
+  if (sessionId) {
+    try {
+      return { sessionId, created: await createRun(sessionId, request) }
+    } catch (error) {
+      if (!isNotFound(error)) throw error
+      // The server no longer knows this session: continue in a new one.
+    }
+  }
+  const { session_id } = await createSession()
+  return { sessionId: session_id, created: await createRun(session_id, request) }
 }
 
-export default App
+export default function App() {
+  const queryClient = useQueryClient()
+  const [sessionId, setSessionId] = useState(loadSessionId)
+  const [sessionLost, setSessionLost] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [announcement, setAnnouncement] = useState('')
+
+  // Lets "Ask again" repeat a direct calculation. Kept only while the page is open.
+  const toolRequests = useRef(new Map<string, ToolRequest>())
+
+  const changeSession = (id: string | null) => {
+    saveSessionId(id)
+    setSessionId(id)
+  }
+
+  const status = useQuery({
+    queryKey: ['status'],
+    queryFn: getDataStatus,
+    refetchInterval: (q) => (q.state.status === 'error' ? RECHECK_MS : false),
+  })
+
+  const history = useQuery({
+    queryKey: ['messages', sessionId],
+    queryFn: async () => {
+      try {
+        return await getMessages(sessionId!)
+      } catch (error) {
+        if (!isNotFound(error)) throw error
+        // The server no longer knows this session; the next question starts a new one.
+        changeSession(null)
+        setSessionLost(true)
+        return []
+      }
+    },
+    enabled: sessionId !== null,
+    staleTime: Infinity,
+    refetchInterval: (q) => (q.state.status === 'error' ? RECHECK_MS : false),
+  })
+
+  const send = useMutation({
+    mutationFn: (request: RunRequest) => startRun(sessionId, request),
+    onSuccess: ({ sessionId: usedSession, created }, request) => {
+      const run: Run = {
+        run_id: created.run_id,
+        session_id: usedSession,
+        question: request.message,
+        state: created.state,
+        answer: null,
+        started_at: new Date().toISOString(),
+        finished_at: null,
+      }
+      if (request.tool_request) toolRequests.current.set(run.run_id, request.tool_request)
+      const key = ['messages', usedSession]
+      if (usedSession !== sessionId) {
+        if (sessionId) setSessionLost(true)
+        queryClient.setQueryData<Run[]>(key, [run])
+        changeSession(usedSession)
+      } else if (queryClient.getQueryData<Run[]>(key)) {
+        queryClient.setQueryData<Run[]>(key, (runs) => [
+          ...(runs ?? []).filter((r) => r.run_id !== run.run_id),
+          run,
+        ])
+      } else {
+        // The history never loaded; fetch all of it rather than show only this question.
+        void queryClient.invalidateQueries({ queryKey: key })
+      }
+      setDraft((text) => (text.trim() === request.message ? '' : text))
+    },
+  })
+
+  const ask = (message: string, toolRequest?: ToolRequest) => {
+    if (send.isPending) return
+    send.mutate({
+      message,
+      idempotency_key: newKey(),
+      ...(toolRequest ? { tool_request: toolRequest } : {}),
+    })
+  }
+
+  const askExample = (question: string) =>
+    ask(
+      question,
+      question === ANCHORAGE_QUESTION && status.data?.model_available === false
+        ? ANCHORAGE_REQUEST
+        : undefined,
+    )
+
+  const askAgain = (run: Run) => {
+    const toolRequest = toolRequests.current.get(run.run_id)
+    if (toolRequest) ask(run.question, toolRequest)
+    else askExample(run.question)
+  }
+
+  const runs = history.data ?? []
+  const loadingHistory = sessionId !== null && history.isPending
+  const historyFailed = history.isError && !history.data
+  const loadError = status.error ?? (historyFailed ? history.error : null)
+
+  const retryLoading = () => {
+    if (status.isError) void status.refetch()
+    if (historyFailed) void history.refetch()
+  }
+
+  return (
+    <div className="page">
+      <header className="header">
+        <h1>Airport intelligence</h1>
+        <p>
+          {status.isPending
+            ? 'Checking the data'
+            : !status.data
+              ? 'Data status unknown'
+              : status.data.snapshot_id === null
+                ? 'No flight data loaded'
+                : status.data.created_at
+                  ? `Data loaded ${formatDate(status.data.created_at)}`
+                  : 'Data loaded'}
+        </p>
+      </header>
+
+      <main className="main">
+        {loadError && !send.isError && (
+          <div className="notice" role="alert">
+            <p>
+              <strong>{loadError.message}</strong>{' '}
+              {historyFailed
+                ? 'Your conversation is saved and will load when the server answers.'
+                : 'Questions cannot be answered until it responds.'}
+            </p>
+            <button type="button" onClick={retryLoading} disabled={status.isFetching || history.isFetching}>
+              Try again
+            </button>
+          </div>
+        )}
+        {status.data?.snapshot_id === null && (
+          <div className="notice">
+            <p>
+              <strong>No flight data is loaded.</strong> You can send a question, but it cannot be answered
+              with figures until a dataset has been loaded on the server.
+            </p>
+          </div>
+        )}
+        {status.data?.model_available === false && (
+          <div className="notice">
+            <p>
+              <strong>The language model is not available.</strong> The Anchorage example and the mileage
+              threshold still work because they run the calculation directly. Other questions may not be
+              understood.
+            </p>
+          </div>
+        )}
+        {sessionLost && (
+          <div className="notice" role="status">
+            <p>The earlier conversation is no longer on the server, so a new one was started.</p>
+          </div>
+        )}
+
+        {loadingHistory ? (
+          <p className="muted" role="status">
+            Loading the conversation
+          </p>
+        ) : runs.length > 0 ? (
+          runs.map((run) => (
+            <RunView
+              key={run.run_id}
+              initial={run}
+              sending={send.isPending}
+              onAsk={ask}
+              onAskAgain={askAgain}
+              onAnnounce={setAnnouncement}
+            />
+          ))
+        ) : (
+          !historyFailed && <EmptyState disabled={send.isPending} onAsk={askExample} />
+        )}
+      </main>
+
+      <Composer
+        draft={draft}
+        onDraft={setDraft}
+        sending={send.isPending}
+        onSend={ask}
+        error={send.error}
+        failedMessage={send.isError ? send.variables.message : null}
+        onRetry={() => send.variables && send.mutate(send.variables)}
+      />
+
+      <div className="visually-hidden" aria-live="polite" data-testid="announcer">
+        {announcement}
+      </div>
+    </div>
+  )
+}

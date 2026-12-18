@@ -15,6 +15,10 @@ It answers four kinds of question:
 
 Follow-up questions keep the context, for example "what about 2500 miles?" or "same period, add BOS".
 
+Answers show the main table and chart, plus extra tables where they help, each with its own title: for
+example SNA's legal passenger caps, the New England airports that could not be fully scored, or SFO's
+reported delay causes and cancellation reasons.
+
 ## Design
 
 ```mermaid
@@ -33,9 +37,28 @@ flowchart LR
 1. It turns the question into a small fixed plan: kind of question, airports, year, distance threshold.
 2. It writes one or two sentences explaining a result that has already been calculated.
 
-Every number comes from Python code reading the database. A checker rejects any explanation that adds
-figures, comparisons or causes not in the result; the app then shows the calculated summary only. Without a
-Gemini key, or when Gemini is overloaded, the example questions still work.
+Every number comes from Python code reading the database. The answer is the calculated summary, followed by
+the model's explanation. A checker rejects the explanation if it contains a figure (also in words, such as
+"three quarters"), a trend ("rose", "declined"), a ranking ("highest", "the majority"), a cause ("because",
+"due to"), or a comparison word next to an airport or value from the result ("ANC is higher than ..."). The
+model gets one retry; after that the page shows the calculated summary only and says why. Without a Gemini
+key, or when Gemini is unavailable, the example questions still work.
+
+**Model calls are bounded.** The main model gets 4 seconds per call, then the fallback model gets up to 8;
+all calls of one question share 28 seconds. A call that runs out of time is cut off, network connection
+included. Each call writes a log line, and is recorded in Langfuse when its keys are set:
+
+```text
+09:40:52 INFO    airport_intel.agent.llm  llm call started   stage=plan model=gemini-3.5-flash-lite schema=Plan limit=4.0s prompt_chars=1852
+09:40:53 INFO    airport_intel.agent.llm  llm call completed stage=plan model=gemini-3.5-flash-lite schema=Plan after=0.84s input_tokens=448 output_tokens=91
+```
+
+**Two database accounts.** Calculations read through `airport_reader`, which can only read the data
+schemas (`raw`, `core`, `knowledge`, `analytics`) and cannot write anything or read conversations. The
+owner account `airport` is used for migrations, the ingest, and saving runs and events.
+
+**Several servers can share one database.** Each server sends a heartbeat every 15 seconds. At startup, and
+on every heartbeat, a server marks as failed only unfinished runs whose server has been silent for 2 minutes.
 
 **A question goes through these steps**, each stored as an event and shown live in the page:
 `request.started` → `plan.created` → `tool.started` → `tool.completed` → `answer.validated` → `request.completed`.
@@ -46,7 +69,7 @@ Gemini key, or when Gemini is overloaded, the example questions still work.
 |---|---|
 | `src/airport_intel/domain/` | Data shapes, metric arithmetic, scoring policies. No outside libraries. |
 | `src/airport_intel/application/` | The four analyses: `long_haul.py`, `compare_airports.py`, `rank_airports.py`, `demand_analysis.py` |
-| `src/airport_intel/infrastructure/` | Source downloads, PostgreSQL queries, Gemini adapter, run event store |
+| `src/airport_intel/infrastructure/` | Source downloads, PostgreSQL queries, Gemini adapter and Langfuse tracing, run event store |
 | `src/airport_intel/agent/` | LangGraph workflow, planner, prompts, answer checker |
 | `src/airport_intel/presentation/api/` | One file per API endpoint |
 | `src/airport_intel/main.py` | Starts the FastAPI app |
@@ -118,7 +141,7 @@ cd airport-intelligence
 cp .env.example .env              # then add GEMINI_API_KEY (optional: the example questions work without it)
 docker compose up -d --wait       # PostgreSQL on 127.0.0.1:5440
 uv sync                           # Python 3.12 and packages
-uv run alembic upgrade head       # create the tables
+uv run alembic upgrade head       # create the tables and the read-only account airport_reader
 uv run python -m scripts.ingest   # download and load the data: first run about 3 minutes, then about 2 seconds
 ```
 
@@ -139,10 +162,12 @@ API documentation with a "Try it out" button for every endpoint: http://127.0.0.
 | Setting | Purpose |
 |---|---|
 | `GEMINI_API_KEY` | Gemini key. Leave empty to run without AI wording. |
-| `GEMINI_MODEL` | Main model, default `gemini-3.5-flash` |
-| `GEMINI_FALLBACK_MODEL` | Tried when the main model is overloaded or slow, default `gemini-3.5-flash-lite` |
-| `DATABASE_URL` | PostgreSQL connection |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Tracing; not connected in the app yet |
+| `GEMINI_MODEL` | Main model, default `gemini-3.5-flash-lite` |
+| `GEMINI_FALLBACK_MODEL` | Tried when the main model fails or is slow, default `gemini-3.5-flash` |
+| `GEMINI_CALL_SECONDS`, `GEMINI_FALLBACK_CALL_SECONDS`, `GEMINI_RUN_SECONDS` | Time limits: 4 s per main-model call, 8 s per fallback call, 28 s per question |
+| `DATABASE_URL` | Owner account: migrations, ingest, runs and events |
+| `DATABASE_READONLY_URL` | Read-only account `airport_reader` used by the calculations. For another password, run the migration with `AIRPORT_READER_PASSWORD=...` and use the same one here. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional tracing. With both keys set, every model call (prompt, reply, model, tokens, time, errors) is sent to Langfuse. Each call is its own entry; they are not yet grouped by question. |
 
 If BTS is down, download the ZIP by hand from the BTS page and import it:
 
@@ -154,7 +179,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 139 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 209 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests   # code style
 ```
@@ -166,7 +191,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 15 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 19 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -178,11 +203,15 @@ a Chromium you already have, set its path: `CHROMIUM_PATH=/path/to/chrome npm ru
 | `tests/integration/test_long_haul_snapshot.py` | Anchorage long-haul figures at 2,500 / 3,000 / 3,500 miles |
 | `tests/integration/test_step5_snapshot.py` | LAX vs SNA, New England ranking, SFO demand on real data |
 | `tests/integration/test_api.py` | Every endpoint, errors, idempotency, live event replay |
+| `tests/integration/test_run_owner.py` | A second server never fails runs of a live server; runs of a dead one are failed |
+| `tests/integration/test_readonly_role.py` | `airport_reader` can read the data, cannot write anywhere or read conversations |
 | `tests/unit/test_providers.py` | Download retries, blocked hosts, bad files, schema changes |
 | `tests/unit/test_long_haul.py`, `test_statistics.py`, `test_scoring.py` | Formulas, boundaries such as 2,999 / 3,000 / 3,001 miles, missing values |
 | `tests/unit/test_agent.py`, `test_grounding.py`, `test_agent_review_regressions.py` | Planning, follow-ups, model offline, invented numbers rejected, prompt injection |
+| `tests/unit/test_llm_limits.py`, `test_llm_cancel.py`, `test_llm_tracing.py` | Time limits and fallback, cut-off of a server that never answers, Langfuse records and log lines |
 | `tests/unit/test_architecture.py` | Layers only import inwards |
 | `frontend/e2e/chat.spec.ts` | Chat page with test fixtures: answers, threshold change, errors, reload, 360 px width |
+| `frontend/e2e/sections.spec.ts` | Extra result tables (limits, second ranking, unscored airports): headings, notes, formatting, 360 px width |
 
 ## Test the API with curl
 
@@ -282,7 +311,10 @@ ORDER BY sequence;
   each airport they cover.
 - **The data covers** the six New England states, Alaska and California. Other airports would need their
   states added to the ingest.
-- **Gemini's flash models are often overloaded.** The app then switches to the fallback model, or answers with
-  the calculated text only.
-- **Not built yet:** Langfuse tracing in the app, forecasting models, the structured query compiler and a
-  read-only database role.
+- **Gemini's models are often overloaded.** The app then switches to the fallback model, or answers with the
+  calculated text only.
+- **The explanation checker uses word rules.** It can miss a comparison that names no airport, such as "the
+  passenger share is higher than the cargo share".
+- **The DNS lookup** before a model call has no time limit.
+- **Not built yet:** Langfuse traces grouped by question and conversation, forecasting models, and the
+  structured query compiler.

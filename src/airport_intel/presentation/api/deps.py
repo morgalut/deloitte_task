@@ -1,0 +1,89 @@
+"""What the endpoint files share: the services object, request bodies and the run JSON shape."""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import HTTPException, Request
+from pydantic import Field, StringConstraints
+
+from airport_intel.agent.plan import DEFAULT_REGION, DEFAULT_THRESHOLD, DEFAULT_YEAR, MAX_AIRPORTS, Plan
+from airport_intel.bootstrap import Services
+from airport_intel.domain.contracts import Contract
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00]*$")]
+Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80, pattern=r"^[^\x00]*$")]
+Year = Annotated[int, Field(ge=1990, le=2100)]
+
+
+def services(request: Request) -> Services:
+    return request.app.state.services
+
+
+class LongHaulArgs(Contract):
+    airport: Code
+    year: Year = DEFAULT_YEAR
+    threshold_miles: int = Field(default=DEFAULT_THRESHOLD, ge=1, le=12_000)
+
+
+class CompareArgs(Contract):
+    airports: list[Code] = Field(min_length=2, max_length=MAX_AIRPORTS)
+    year: Year = DEFAULT_YEAR
+
+
+class RankArgs(Contract):
+    region: Annotated[str, StringConstraints(max_length=60)] = DEFAULT_REGION
+    year: Year = DEFAULT_YEAR
+
+
+class DemandArgs(Contract):
+    airport: Code
+    year: Year = DEFAULT_YEAR
+
+
+class LongHaulRequest(Contract):
+    tool: Literal["long_haul"]
+    args: LongHaulArgs
+
+
+class CompareRequest(Contract):
+    tool: Literal["compare"]
+    args: CompareArgs
+
+
+class RankRequest(Contract):
+    tool: Literal["rank"]
+    args: RankArgs
+
+
+class DemandRequest(Contract):
+    tool: Literal["demand"]
+    args: DemandArgs
+
+
+ToolRequest = Annotated[LongHaulRequest | CompareRequest | RankRequest | DemandRequest,
+                        Field(discriminator="tool")]
+
+
+def plan_of(request: ToolRequest) -> Plan:
+    """A tool request becomes the same plan the model would produce, so it takes the same checked path."""
+    args = request.args.model_dump()
+    airports = args.pop("airports", None) or ([args.pop("airport")] if "airport" in args else [])
+    return Plan(intent=request.tool, airports=[a.upper() if len(a) <= 4 else a for a in airports], **args)
+
+
+class RunRequest(Contract):
+    message: Annotated[Text, StringConstraints(max_length=2000)]
+    idempotency_key: Annotated[Text, StringConstraints(max_length=200)] | None = None
+    tool_request: ToolRequest | None = None
+
+
+def run_view(row: dict | None) -> dict:
+    if row is None:
+        raise HTTPException(404, "Run not found")
+    return {**row, "run_id": str(row["run_id"]), "session_id": str(row["session_id"])}
+
+
+def require_session(svc: Services, session_id: UUID) -> None:
+    if not svc.store.session_exists(session_id):
+        raise HTTPException(404, "Session not found")

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -14,19 +15,29 @@ MIN_YEAR, MAX_YEAR = 1990, 2100
 MAX_THRESHOLD = 12_000
 
 
+MAX_AIRPORTS = 6
+DEFAULT_REGION = "New England"
+
+
 class Plan(Contract):
     """Ranges are checked after planning, so an out-of-range request gets an explanation, not a failure."""
 
-    intent: Literal["long_haul", "unsupported", "clarification"]
-    planned_topic: Literal["compare", "rank", "demand"] | None = Field(
-        default=None, description="Only with intent 'unsupported': the announced analysis it belongs to.")
-    airport: str | None = Field(
-        default=None, max_length=80,
-        description="Airport code or name in the user's own words, or from the previous plan.")
+    intent: Literal["long_haul", "compare", "rank", "demand", "clarification", "unsupported"]
+    airports: list[Annotated[str, Field(max_length=80)]] = Field(
+        default_factory=list, max_length=MAX_AIRPORTS,
+        description="Airport codes or names in the user's own words, or from the previous plan.")
+    region: str | None = Field(default=None, max_length=60, description="Only with intent 'rank'.")
     year: int = Field(default=DEFAULT_YEAR, description="Calendar year.")
+    start_month: int = Field(default=1, description="First month of the period, 1-12.")
+    end_month: int = Field(default=12, description="Last month of the period, inclusive, 1-12.")
     threshold_miles: int = Field(default=DEFAULT_THRESHOLD, description="Long-haul cut-off, statute miles.")
     clarification_question: str | None = Field(
         default=None, max_length=300, description="Only with intent 'clarification'.")
+
+    def period(self) -> tuple[date, date]:
+        """Start and exclusive end. Only valid after the ranges were checked."""
+        end = date(self.year + 1, 1, 1) if self.end_month == 12 else date(self.year, self.end_month + 1, 1)
+        return date(self.year, self.start_month, 1), end
 
 
 GENERIC = {"airport", "airports", "the", "of", "in", "at"}
@@ -61,3 +72,12 @@ def resolve_airport(query: str, airports: list[Airport]) -> list[Airport]:
     found = in_city or found
     main = [a for a in found if "international" in _words(a.name)]
     return main if len(main) == 1 else found
+
+
+def assumed_aliases(question: str, codes: list[str]) -> list[str]:
+    """Nicknames in the question that were read as one specific airport, also when the model expanded them."""
+    q = question.replace(".", "")
+    return [f"'{alias.upper()}' was taken to mean {code}; other airports in that area are not included."
+            for alias, code in ALIASES.items()
+            if code in codes and re.search(rf"\b{alias}\b", q, re.I)
+            and not re.search(rf"\b{code}\b", q, re.I)]
