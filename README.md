@@ -226,8 +226,8 @@ cd frontend && npm ci && npm run dev
 ```
 
 Open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
-Without a Gemini key, direct calculation requests still work; the Anchorage example uses that path
-automatically. Other free-text questions require a key.
+Without a Gemini key, the example questions still work because they run the calculation directly. Other typed
+questions need a key.
 
 Database rows and raw downloads are retained in separate named volumes, `pgdata` and `rawdata`.
 `docker compose down` preserves both. **`docker compose down -v` deletes both.**
@@ -298,7 +298,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 430 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 446 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```
