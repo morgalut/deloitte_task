@@ -68,11 +68,11 @@ def test_every_connection_of_the_api_has_its_limits():
     """Set by the app itself, because a connection pooler may not pass on startup options."""
     from airport_intel.bootstrap import _engine
 
-    for url, timeout_ms, read_only in ((Settings().database_url, 15000, False),
-                                       (Settings().database_query_url, 3000, True)):
-        engine = _engine(url, timeout_ms=timeout_ms, read_only=read_only)
+    for url, timeout_s, read_only in ((Settings().database_url, 15, False),
+                                       (Settings().database_query_url, 3, True)):
+        engine = _engine(url, timeout_s=timeout_s, read_only=read_only)
         with engine.connect() as c:
-            assert c.exec_driver_sql("SHOW statement_timeout").scalar() == f"{timeout_ms // 1000}s"
+            assert c.exec_driver_sql("SHOW statement_timeout").scalar() == f"{timeout_s}s"
             c.rollback()  # the limits outlive a rollback
             shown = c.exec_driver_sql("SHOW default_transaction_read_only").scalar()
             assert shown == ("on" if read_only else "off")

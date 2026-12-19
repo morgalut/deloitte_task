@@ -186,26 +186,29 @@ class Services:
                 log.warning("langfuse: could not flush traces at shutdown")
 
 
-def _engine(url: str, *, timeout_ms: int, read_only: bool) -> Engine:
+def _engine(url: str, *, timeout_s: int, read_only: bool) -> Engine:
     engine = create_engine(url, pool_size=3, max_overflow=2, pool_pre_ping=True, pool_timeout=10,
                            connect_args={"connect_timeout": 5})
 
     # Set with SQL and not as a startup option: a connection pooler such as Supabase's may drop those.
     @event.listens_for(engine, "connect")
     def limits(connection, _) -> None:
-        connection.execute(f"SET statement_timeout = {timeout_ms}")
+        connection.execute(f"SET statement_timeout = '{timeout_s}s'")
         connection.execute(f"SET default_transaction_read_only = {'on' if read_only else 'off'}")
+        # Postgres expects few rows behind the monthly views and then compares every flight with every airport,
+        # which takes 25 s on a small server. Without this step it picks a hash join (2 s). Results are the same.
+        connection.execute("SET enable_material = off")
         connection.commit()
 
     return engine
 
 
 def build_services(settings: Settings) -> Services:
-    engine = _engine(settings.database_url, timeout_ms=15000, read_only=False)
+    engine = _engine(settings.database_url, timeout_s=settings.database_timeout_seconds, read_only=False)
     # Analytics reads use the airport_reader role (SELECT only, migration 0004); read-only stays on as well.
-    reader = _engine(settings.database_readonly_url, timeout_ms=15000, read_only=True)
+    reader = _engine(settings.database_readonly_url, timeout_s=settings.database_timeout_seconds, read_only=True)
     # Structured queries use airport_query, which can read three views and nothing else (migration 0007).
-    query = _engine(settings.database_query_url, timeout_ms=3000, read_only=True)
+    query = _engine(settings.database_query_url, timeout_s=settings.query_timeout_seconds, read_only=True)
     llms = []
     if settings.gemini_api_key:
         models = dict.fromkeys(m for m in (settings.gemini_model, settings.gemini_fallback_model) if m)

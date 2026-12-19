@@ -15,6 +15,10 @@ services:
     envVars:
       - key: PORT
         value: "8000"
+      - key: DATABASE_TIMEOUT_SECONDS # Supabase's free server is slower than a computer
+        value: "30"
+      - key: QUERY_TIMEOUT_SECONDS
+        value: "20"
       # Render asks for these values once. They are never stored in git.
       - key: DATABASE_URL
         sync: false

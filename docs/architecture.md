@@ -100,7 +100,7 @@ from a registry in `application/query.py`, and a compiler builds one `SELECT`.
 1. A name that is not in the registry cannot become SQL.
 2. Values are always bound parameters.
 3. The snapshot filter and a row limit are always present.
-4. The database account `airport_query` can read three views and nothing else, for at most 3 seconds per query.
+4. The database account `airport_query` can read three views and nothing else, for at most 3 seconds per query (20 in the cloud).
 
 The last point holds even if the first three had a bug.
 

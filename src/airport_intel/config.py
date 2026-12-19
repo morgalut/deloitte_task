@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"
+    # Longest time for one database statement. A small cloud database needs more, see render.yaml.
+    database_timeout_seconds: int = Field(default=15, ge=1, le=120)
+    query_timeout_seconds: int = Field(default=3, ge=1, le=60)
     frontend_origin: str = "http://localhost:5173"  # several are separated by commas
     raw_dir: Path = ROOT / "data" / "raw"
 

@@ -135,14 +135,21 @@ Remove `.env.production.local` before you build the page for Docker by hand. The
 | `/health` works, `/ready` says `"database":false` | A wrong password, a missing `.PROJECT_REF`, the direct address instead of the pooler, or a paused Supabase project |
 | `/ready` says `"snapshot":null` | Step 2.4 did not finish |
 | Example questions work, typed ones do not | `GEMINI_API_KEY` is missing or its quota is used up |
+| "This table took too long to calculate" | The free database was busy. Try again, or ask for fewer airports |
 | Supabase answers with error 402 | The organization is above its free quota |
 
 ## What was tested
 
-On 20 December 2026, on one computer: the data loaded into a Supabase Postgres image with its restricted `postgres`
-account (446 MB), the backend with Render's free limits of 512 MB and 0.1 CPU (119 MB used, without Gemini), and
-the page served by the Firebase emulator from another address. All example questions were answered. Not tested: the
-real services, the Supabase pooler and the speed over the internet.
+On 20 December 2026:
+
+- The data was loaded into a real free Supabase project in Frankfurt through the session pooler: about 2 minutes,
+  464 MB.
+- The backend ran on a computer with Render's free limits (512 MB, 0.1 CPU) against that project. It answered the six
+  example questions in three rounds, in about 6 to 30 seconds each. The free database varies: the same table query
+  took between 2 and 8 seconds. Right after loading it is slowest, while Postgres tidies up the new tables.
+- The page was served by the Firebase emulator from another address than the backend.
+
+Not tested: the backend at Render and the page at Firebase themselves.
 
 Limits of the free plans, read on the same day:
 [Render](https://render.com/docs/free), [Supabase size](https://supabase.com/docs/guides/platform/database-size),

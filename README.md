@@ -74,7 +74,7 @@ included. Each call writes a log line, and is recorded in Langfuse when its keys
 **Three database accounts.** Calculations read through `airport_reader`, which can only read the data
 schemas (`raw`, `core`, `knowledge`, `analytics`) and cannot write anything or read conversations. The
 owner account `airport` is used for migrations, the ingest, publishing forecasts, and saving runs and events.
-`airport_query` is for the query tables below: it can read three views, nothing else, for at most 3 seconds.
+`airport_query` is for the query tables below: it can read three views, nothing else, for at most 3 seconds (20 in the cloud).
 
 **Several servers can share one database.** Each server sends a heartbeat every 15 seconds. At startup, and
 on every heartbeat, a server marks as failed only unfinished runs whose server has been silent for 2 minutes.
