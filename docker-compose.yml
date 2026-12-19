@@ -22,6 +22,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    command: ["python", "-m", "scripts.setup"]
     environment:
       # Setup uses the internal address; local application URLs remain in .env.example.
       DATABASE_URL: postgresql+psycopg://airport:airport_dev@postgres:5432/airport

@@ -98,6 +98,10 @@ curl https://YOUR-SERVICE.onrender.com/health   # {"status":"ok"}: the backend r
 curl https://YOUR-SERVICE.onrender.com/ready    # "database":true and a snapshot: it reaches Supabase and finds data
 ```
 
+If you create the service by hand (**New > Web Service**) and not as a Blueprint, choose Docker, the Free plan,
+Frankfurt and `/health` as health check path, and add two more variables from `render.yaml`:
+`DATABASE_TIMEOUT_SECONDS` = `30` and `QUERY_TIMEOUT_SECONDS` = `20`.
+
 From now on every push to `main` that changes the backend deploys it again.
 
 ## 4. Page on Firebase Hosting
@@ -134,6 +138,7 @@ Remove `.env.production.local` before you build the page for Docker by hand. The
 | The same for about a minute, then it works | Render was starting the backend again |
 | `/health` works, `/ready` says `"database":false` | A wrong password, a missing `.PROJECT_REF`, the direct address instead of the pooler, or a paused Supabase project |
 | `/ready` says `"snapshot":null` | Step 2.4 did not finish |
+| Render says "Application exited early" or "No open ports detected", and its log shows `[setup]` | The service runs the data loading instead of the API. Clear **Docker Command** in the service's settings and deploy the newest commit |
 | Example questions work, typed ones do not | `GEMINI_API_KEY` is missing or its quota is used up |
 | "This table took too long to calculate" | The free database was busy. Try again, or ask for fewer airports |
 | Supabase answers with error 402 | The organization is above its free quota |

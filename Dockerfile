@@ -26,4 +26,6 @@ RUN uv sync --locked --no-dev \
     && chown app:app /app/data/raw
 
 USER app
-CMD ["python", "-m", "scripts.setup"]
+# The API. Hosts such as Render choose the port with PORT. Loading the data is a separate command, see
+# docker-compose.yml.
+CMD ["sh", "-c", "exec uvicorn airport_intel.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
