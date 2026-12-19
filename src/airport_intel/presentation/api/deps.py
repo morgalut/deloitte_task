@@ -16,6 +16,7 @@ from airport_intel.agent.plan import (
     MAX_HORIZON,
     Plan,
 )
+from airport_intel.application.query import QueryChoice
 from airport_intel.bootstrap import Services
 from airport_intel.domain.contracts import Contract
 
@@ -54,6 +55,16 @@ class ForecastArgs(Contract):
     horizon: int = Field(default=DEFAULT_HORIZON, ge=1, le=MAX_HORIZON)
 
 
+class QueryArgs(QueryChoice):
+    """What the table shows, plus where and when. Airports or a region, not both; neither means every airport."""
+
+    airports: list[Code] = Field(default_factory=list, max_length=MAX_AIRPORTS)
+    region: Annotated[str, StringConstraints(max_length=60)] | None = None
+    year: Year = DEFAULT_YEAR
+    start_month: int = Field(default=1, ge=1, le=12)
+    end_month: int = Field(default=12, ge=1, le=12)
+
+
 class LongHaulRequest(Contract):
     tool: Literal["long_haul"]
     args: LongHaulArgs
@@ -79,8 +90,13 @@ class ForecastRequest(Contract):
     args: ForecastArgs
 
 
-ToolRequest = Annotated[LongHaulRequest | CompareRequest | RankRequest | DemandRequest | ForecastRequest,
-                        Field(discriminator="tool")]
+class QueryRequest(Contract):
+    tool: Literal["query"]
+    args: QueryArgs
+
+
+ToolRequest = Annotated[LongHaulRequest | CompareRequest | RankRequest | DemandRequest | ForecastRequest
+                        | QueryRequest, Field(discriminator="tool")]
 
 
 def plan_of(request: ToolRequest) -> Plan:
@@ -89,6 +105,8 @@ def plan_of(request: ToolRequest) -> Plan:
     airports = args.pop("airports", None) or ([args.pop("airport")] if "airport" in args else [])
     if "horizon" in args:
         args["horizon_months"] = args.pop("horizon")
+    if request.tool == "query":
+        args["query"] = {k: args.pop(k) for k in QueryChoice.model_fields}
     return Plan(intent=request.tool, airports=[a.upper() if len(a) <= 4 else a for a in airports], **args)
 
 

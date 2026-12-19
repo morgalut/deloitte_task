@@ -11,3 +11,7 @@ class UnknownAirport(AnalysisError):
 
 class PeriodNotCovered(AnalysisError):
     pass
+
+
+class InvalidQuery(AnalysisError):
+    """The request combines choices that do not fit together; rephrasing it can fix that."""

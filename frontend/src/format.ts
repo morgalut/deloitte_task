@@ -94,13 +94,16 @@ export function formatDate(value: string): string {
 }
 
 export function scopeLabels(scope: ScopeView): [string, string][] {
+  const airports: [string, string][] = [[scope.airports.length === 1 ? 'Airport' : 'Airports', scope.airports.join(', ')]]
   const labels: [string, string][] = [
-    [scope.airports.length === 1 ? 'Airport' : 'Airports', scope.airports.join(', ')],
+    // A table over whole states names the states instead.
+    ...(scope.airports.length > 0 ? airports : []),
     ['Period', formatPeriod(scope)],
     ['Direction', DIRECTION[scope.direction] ?? scope.direction],
     ['Service', SERVICE[scope.service] ?? sentence(scope.service)],
   ]
   for (const [key, value] of Object.entries(scope.parameters)) {
+    if (key === 'query_id') continue // an internal reference
     if (key === 'threshold_miles') labels.push(['Threshold', `${formatValue(value, 'count')} miles`])
     else labels.push([sentence(key), typeof value === 'number' ? String(value) : formatValue(value, 'text')])
   }

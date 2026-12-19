@@ -19,6 +19,13 @@ const EXAMPLES: [question: string, request: ToolRequest][] = [
     { tool: 'demand', args: { airport: 'SFO', year: 2025 } },
   ],
   ['Forecast SFO passengers for the next 12 months.', { tool: 'forecast', args: { airport: 'SFO', horizon: 12 } }],
+  [
+    'Which New England airports had the highest share of delayed departures?',
+    {
+      tool: 'query',
+      args: { subject: 'delays', dimensions: ['airport'], metrics: ['delay_rate'], region: 'New England', year: 2025 },
+    },
+  ],
 ]
 
 export const EXAMPLE_QUESTIONS = EXAMPLES.map(([question]) => question)

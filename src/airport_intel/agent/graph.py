@@ -25,7 +25,7 @@ from airport_intel.agent.tools import run_tool
 from airport_intel.application.ports import LLMError
 from airport_intel.domain.answer import Answer, ToolResult
 from airport_intel.domain.contracts import Contract
-from airport_intel.domain.errors import AnalysisError, PeriodNotCovered, UnknownAirport
+from airport_intel.domain.errors import AnalysisError, InvalidQuery, PeriodNotCovered, UnknownAirport
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +35,8 @@ NOT_UNDERSTOOD = ("This question could not be turned into an analysis. Please re
                   "example questions.")
 UNSUPPORTED = ("This question is outside what the available data can answer. You can ask for the "
                "long-haul share of an airport, a comparison of airports, a ranking of New England airports, "
-               "the passenger demand at an airport, or a passenger forecast for San Francisco (SFO).")
+               "the passenger demand at an airport, a passenger forecast for San Francisco (SFO), or a table of "
+               "traffic, routes or delays by airport, state, month or destination.")
 NO_DATA = "No data is loaded yet, so no question can be answered."
 
 
@@ -120,6 +121,12 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
     if plan.intent in ("long_haul", "demand", "forecast") and len(codes) != 1:
         return _ask(state, plan, "This analysis covers one airport at a time. Which one do you mean?" if codes
                     else "Which airport do you mean?")
+    if plan.intent == "query":
+        if plan.query is None:
+            return _ask(state, plan, "What should the table show: passengers, seats, departures, delays or "
+                                     "cancellations, and by airport, state, month or destination?")
+        if codes and plan.region:
+            return _ask(state, plan, "Should the table cover the named airports or the whole region?")
     notes = assumed_aliases(state["question"], codes)
     if plan.intent == "rank":
         plan = plan.model_copy(update={"region": plan.region or DEFAULT_REGION, "airports": []})
@@ -154,9 +161,9 @@ def calculate(state: AgentState, runtime: Context) -> dict:
         result = run_tool(ctx.repo, state["snapshot_id"], plan)
     except AnalysisError as e:
         done("tool.failed", "failed", reason=type(e).__name__)
-        status = "clarification" if isinstance(e, UnknownAirport) else "insufficient_data"
+        status = "clarification" if isinstance(e, UnknownAirport | InvalidQuery) else "insufficient_data"
         # A later "and in 2025?" still works after a period without data, but not after an unknown airport.
-        keep = {} if isinstance(e, PeriodNotCovered) else {"forget_plan": True}
+        keep = {} if isinstance(e, PeriodNotCovered | InvalidQuery) else {"forget_plan": True}
         return _answer(state, status, str(e), notes=state["notes"]) | keep
     except Exception:
         done("tool.failed", "failed", reason="internal")

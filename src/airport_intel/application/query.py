@@ -23,7 +23,7 @@ from airport_intel.application.results import dedupe
 from airport_intel.domain.airport import REGIONS, STATE_NAMES, Airport
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Table, ToolResult
 from airport_intel.domain.contracts import Contract, Evidence, ServiceScope
-from airport_intel.domain.errors import AnalysisError, UnknownAirport
+from airport_intel.domain.errors import AnalysisError, InvalidQuery, UnknownAirport
 
 MAX_LIMIT, DEFAULT_LIMIT = 50, 10
 MAX_AIRPORTS = 10
@@ -67,14 +67,14 @@ _OWN = {"airport": "airport_code", "state": "state", "month": "month"}
 # The whole surface a query can reach. A name that is not here cannot become SQL.
 SUBJECTS: dict[str, SubjectDef] = {
     "traffic": SubjectDef("analytics.airport_monthly", "BTS_T100", "Departing traffic", _OWN, _TRAFFIC),
-    "routes": SubjectDef("analytics.route_monthly", "BTS_T100", "Departing traffic by destination",
+    "routes": SubjectDef("analytics.route_monthly", "BTS_T100", "Departing traffic",
                          {**_OWN, "destination": "destination_code",
                           "destination_country": "destination_country"}, _TRAFFIC),
     "delays": SubjectDef("analytics.delay_monthly", "BTS_ONTIME", "Delays and cancellations", _OWN, {
         "flights": MetricDef("Flights reported", "count", "reported"),
         "eligible_flights": MetricDef("Eligible flights", "count", "eligible"),
-        "cancellation_rate": MetricDef("Cancelled", "percent", "cancelled", "reported", basis="flights"),
-        "delay_rate": MetricDef("Delayed 15+ min", "percent", "delayed", "eligible",
+        "cancellation_rate": MetricDef("Share cancelled", "percent", "cancelled", "reported", basis="flights"),
+        "delay_rate": MetricDef("Share delayed 15+ min", "percent", "delayed", "eligible",
                                 basis="eligible_flights"),
         "average_delay": MetricDef("Average delay, minutes (early = 0)", "number", "late_minutes", "eligible",
                                    basis="eligible_flights")}),
@@ -229,7 +229,7 @@ def query_table(repo: AnalyticsRepository, *, snapshot_id: UUID, choice: QueryCh
     """Covers the named airports, or else every airport of the region (None: all loaded states)."""
     region = (region or "").strip() or None
     if airport_codes and region:
-        raise AnalysisError("Name either airports or a region, not both.")
+        raise InvalidQuery("Name either airports or a region, not both.")
     known = repo.list_airports()
     chosen = _airports(airport_codes, known)
     states = sorted({a.state for a in chosen}) if chosen else states_of(region, [a.state for a in known])
@@ -237,7 +237,7 @@ def query_table(repo: AnalyticsRepository, *, snapshot_id: UUID, choice: QueryCh
         spec = QuerySpec(choice=choice, airports=tuple(a.code for a in chosen), states=tuple(states), start=start,
                          end_exclusive=end_exclusive)
     except ValueError as e:
-        raise AnalysisError(f"This table cannot be built: {_reason(e)}.") from e
+        raise InvalidQuery(f"This table cannot be built: {_reason(e)}.") from e
 
     # Coverage and evidence are per file. A T-100 file covers every airport of one state and an On-Time file
     # every loaded state, so the first airport of each state speaks for the rest.

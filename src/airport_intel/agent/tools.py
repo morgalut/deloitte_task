@@ -50,8 +50,19 @@ def _forecast(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolR
     return forecast_view(repo, snapshot_id, plan.airports[0], plan.horizon_months)
 
 
+def _query(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:
+    from airport_intel.application.query import query_table
+
+    if plan.query is None:
+        raise AnalysisError("This plan does not say what the table should show.")
+    start, end = plan.period()
+    return query_table(repo, snapshot_id=snapshot_id, choice=plan.query, airport_codes=plan.airports,
+                       region=plan.region, start=start, end_exclusive=end)
+
+
 TOOLS: dict[str, Callable[[AnalyticsRepository, UUID, Plan], ToolResult]] = {
     "long_haul": _long_haul, "compare": _compare, "rank": _rank, "demand": _demand, "forecast": _forecast,
+    "query": _query,
 }
 OPTIONAL_MODULES = {
     "compare": "airport_intel.application.compare_airports",

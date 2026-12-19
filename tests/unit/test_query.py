@@ -83,7 +83,7 @@ def test_ratios_bring_their_own_count(metrics, expected):
 def test_summary_gives_the_count_behind_a_rate():
     repo = FakeRepo([{"airport": "SFO", "delay_rate": 0.4, "eligible_flights": 5}])
     r = table(repo, choice("delays", metrics=["delay_rate"]))
-    assert r.summary.endswith("The first row is SFO: delayed 15+ min 40.0% (based on 5 eligible flights).")
+    assert r.summary.endswith("The first row is SFO: share delayed 15+ min 40.0% (based on 5 eligible flights).")
     assert [c.key for c in r.table.columns] == ["airport", "delay_rate", "eligible_flights"]
 
 

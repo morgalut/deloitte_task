@@ -46,7 +46,8 @@ def model():
 
 @pytest.fixture
 def client(engine, model):
-    services = Services(RunStore(engine), PostgresAnalyticsRepository(engine), [model])
+    query = create_engine(Settings().database_query_url)
+    services = Services(RunStore(engine), PostgresAnalyticsRepository(engine, query), [model])
     sessions = []
     original = services.store.create_session
 
@@ -152,6 +153,25 @@ def test_tool_request_works_without_a_model(client, model):
     assert model.replies == []  # not called
 
 
+def test_query_request_and_question_give_the_same_table(client, model):
+    sid = session(client)
+    choice = {"subject": "routes", "dimensions": ["destination"], "metrics": ["passengers"], "limit": 5}
+    direct = ask(client, sid, "ANC routes", tool_request={"tool": "query", "args": {**choice, "airports": ["anc"]}})
+    assert direct["state"] == "COMPLETED" and direct["answer"]["result"]["tool"] == "query"
+    table = direct["answer"]["result"]["table"]
+    assert len(table["rows"]) == 5 and table["rows"][0]["destination"] == "SEA"
+    model.replies = [{"intent": "query", "airports": ["Anchorage"], "query": choice},
+                     {"text": "Passengers are counted on each nonstop leg."}]
+    asked = ask(client, sid, "Top 5 routes from Anchorage")
+    assert asked["answer"]["text_source"] == "model" and asked["answer"]["result"]["table"] == table
+
+
+def test_query_request_mistakes_are_explained(client):
+    args = {"subject": "traffic", "dimensions": ["airport"], "metrics": ["delay_rate"]}
+    run = ask(client, session(client), "q", tool_request={"tool": "query", "args": args})
+    assert run["answer"]["status"] == "clarification" and "delay_rate is not available" in run["answer"]["text"]
+
+
 def test_offline_model_gives_the_offline_message(client, model):
     run = ask(client, session(client), "long haul share at Boston")
     assert run["state"] == "PARTIAL" and "unavailable" in run["answer"]["text"]
@@ -183,6 +203,9 @@ def test_idempotency(client, model):
     {"message": "q", "tool_request": {"tool": "long_haul", "args": {"airport": "ANC", "threshold_miles": 12001}}},
     {"message": "q", "tool_request": {"tool": "compare", "args": {"airports": ["LAX"]}}},
     {"message": "q", "tool_request": {"tool": "sql", "args": {}}},
+    {"message": "q", "tool_request": {"tool": "query", "args": {"subject": "delays"}}},
+    {"message": "q", "tool_request": {"tool": "query", "args": {
+        "subject": "core.airport", "dimensions": ["airport"], "metrics": ["flights"]}}},
 ])
 def test_invalid_input_is_422(client, body):
     response = client.post(f"/api/sessions/{session(client)}/runs", json=body)

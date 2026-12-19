@@ -50,7 +50,7 @@ def tool_result(plan: Plan) -> ToolResult:
     share = Decimal("0.0277") if plan.threshold_miles == 3000 else Decimal("0.1014")
     return ToolResult(
         tool=plan.intent, status="ok", title=f"Result for {plan.airports}",
-        summary=f"In {plan.year}, {share * 100:.1f}% of departures from {plan.airports[0]} were long-haul.",
+        summary=f"In {plan.year}, {share * 100:.1f}% of departures from {plan.airports or plan.region} were long-haul.",
         scope=ScopeView(airports=plan.airports, start=start, end_exclusive=end, direction="outbound",
                         service="all", parameters={"threshold_miles": plan.threshold_miles}),
         metrics=[ResultMetric(metric_id="share", label="Share", value=share, unit="fraction", state="observed")],
@@ -233,3 +233,38 @@ def test_unknown_airport_clarification_keeps_the_attempted_plan(calls):
     assert '"intent": "compare"' in model.prompts[0][1] and '"XYZQ"' in model.prompts[0][1]
     assert "ANC" not in model.prompts[0][1]
     assert calls[0].intent == "compare" and calls[0].airports == ["BOS", "LAX"] and calls[0].year == 2024
+
+
+TABLE = {"subject": "delays", "dimensions": ["airport"], "metrics": ["delay_rate"]}
+
+
+def test_query_plan_reaches_the_tool(calls):
+    model = FakeModel({"intent": "query", "region": "New England", "year": 2025, "query": TABLE}, EXPLANATION)
+    final, _, events = run("New England airports by delays", model)
+    plan = calls[0]
+    assert (plan.intent, plan.region, plan.airports) == ("query", "New England", [])
+    assert plan.query.metrics == ["delay_rate"] and final["next_plan"]["query"]["subject"] == "delays"
+    assert next(p for t, _, p in events if t == "plan.created")["query"]["dimensions"] == ["airport"]
+
+
+@pytest.mark.parametrize("plan,expected", [
+    ({"intent": "query"}, "What should the table show"),
+    ({"intent": "query", "airports": ["BOS"], "region": "New England", "query": TABLE}, "or the whole region"),
+])
+def test_incomplete_query_plans_ask(calls, plan, expected):
+    final, _, _ = run("a table", FakeModel(plan))
+    assert final["answer"].status == "clarification" and expected in final["answer"].text and not calls
+
+
+def test_choices_that_do_not_fit_ask_and_keep_the_plan():
+    wrong = {"subject": "traffic", "dimensions": ["destination"], "metrics": ["passengers"]}
+    final, _, _ = run("BOS by destination", FakeModel({"intent": "query", "airports": ["BOS"], "query": wrong}))
+    assert final["answer"].status == "clarification" and "destination is not available" in final["answer"].text
+    assert final["next_plan"]["intent"] == "query" and not final.get("forget_plan")
+
+
+@pytest.mark.parametrize("query", [{**TABLE, "subject": "core.airport"}, {**TABLE, "metrics": ["1; DROP TABLE x"]},
+                                   {**TABLE, "sql": "SELECT 1"}])
+def test_query_plans_accept_only_registered_names(query):
+    with pytest.raises(ValidationError):
+        Plan.model_validate({"intent": "query", "query": query})

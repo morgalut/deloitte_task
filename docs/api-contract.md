@@ -18,7 +18,25 @@ available and by the threshold control:
 Other tools: `compare` `{"airports": ["LAX", "SNA"], "year": 2025}`, `rank`
 `{"region": "New England", "year": 2025}`, `demand` `{"airport": "SFO", "year": 2025}`,
 `forecast` `{"airport": "SFO", "horizon": 12}`.
+`query` `{"subject": "routes", "dimensions": ["destination"], "metrics": ["passengers"], "airports": ["ANC"],
+"year": 2025, "limit": 5}`.
 `threshold_miles` is 1-12000. `horizon` is 1-12 months (default 12).
+
+`query` builds a table from fixed names, never from SQL:
+
+| Field | Values |
+|---|---|
+| `subject` | `traffic`, `routes`, `delays` |
+| `dimensions` (1-2) | `airport`, `state`, `month`; with `routes` also `destination`, `destination_country` |
+| `metrics` (1-4) | `traffic`, `routes`: `passengers`, `seats`, `departures`, `seat_occupancy`. `delays`: `flights`, `eligible_flights`, `cancellation_rate`, `delay_rate`, `average_delay` |
+| `airports` or `region` | up to 6 codes, or a region or state; not both. Neither means every loaded airport |
+| `year`, `start_month`, `end_month` | default 2025, 1, 12 |
+| `sort_by`, `descending` | a chosen metric or `month`; default the first metric, highest first, or oldest month first |
+| `limit` | 1-50; default 10, or every month when the only dimension is `month` |
+| `service` | `traffic`, `routes` only: `scheduled_pax` (default), `scheduled_cargo`, `pax_and_charter`, `all_reported` |
+| `movement` | `delays` only: `departure` (default), `arrival` |
+
+An unknown name is a 422. Known names that do not fit together give a `clarification` answer that says why.
 
 `forecast` reads the newest published forecast of the current snapshot from `forecast.run/point/backtest`; it
 never fits a model. Forecasts are published offline by `uv run python scripts/forecast.py` (backtest, champion

@@ -4,7 +4,7 @@ A chat app for an airport investment analyst. It answers questions about US airp
 data and shows, for every answer, the airports and period covered, the assumptions, the limitations and the
 sources.
 
-It answers five kinds of question:
+It answers six kinds of question:
 
 | Example question | What the app calculates |
 |---|---|
@@ -13,6 +13,7 @@ It answers five kinds of question:
 | Which airports in New England are strong candidates for terminal expansion? | A pressure screening score per airport, how it is built, and which evidence is missing |
 | What is the unmet flight demand in SFO airport and why? | Scheduled flights not flown, seats filled, reported delay causes, and why latent demand cannot be measured |
 | Forecast SFO passengers for the next 12 months. | Monthly passengers with an 80% range, the model chosen by backtesting, and its past error. SFO only |
+| Which New England airports had the highest share of delayed departures? | A table of traffic, routes or delays by airport, state, month or destination, for named airports, a state or a region |
 
 Follow-up questions keep the context, for example "what about 2500 miles?" or "same period, add BOS".
 
@@ -46,7 +47,7 @@ the model's explanation. A checker rejects the explanation if it contains a figu
 "due to"), or a comparison word next to an airport or value from the result ("ANC is higher than ..."). The
 model gets one retry; after that the page shows the calculated summary only and says why.
 
-**Without Gemini** (no key, or the service is down) typed questions cannot be understood, but the five example
+**Without Gemini** (no key, or the service is down) typed questions cannot be understood, but the example
 questions and the distance control still work: they run the calculation directly. The API does the same with a
 `tool_request`, see [Test the API with curl](#test-the-api-with-curl).
 
@@ -114,11 +115,12 @@ history. It runs offline; the chat only reads the published result and never fit
 - It forecasts passengers who flew, not demand. For years ahead, use the FAA forecast.
 - A forecast belongs to one data snapshot. After an ingest that loads new data, run the script again.
 
-### Query tables (not in the chat yet)
+### Query tables
 
-`application/query.py` builds flexible tables of traffic, routes and delays from a fixed list of allowed names;
-free-form SQL is never accepted. Values are always bound as parameters, and each rate is shown next to the count
-behind it. The code and its tests are complete, but no question or API request reaches it yet.
+`application/query.py` answers "which", "top" and "per month" questions with a table. Gemini only picks names from
+a fixed list: a subject (traffic, routes or delays), one or two dimensions, up to four metrics, the order and the
+number of rows. Python turns them into one SQL query; free-form SQL is never accepted, and values are always bound
+as parameters. Each rate is shown next to the count behind it. A period must lie within one calendar year.
 
 ### New England screening score (`screen-v1`)
 
@@ -216,7 +218,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 419 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 430 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```
@@ -306,6 +308,9 @@ curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
 
 curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
   -d '{"message": "SFO forecast", "tool_request": {"tool": "forecast", "args": {"airport": "SFO", "horizon": 12}}}'
+
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "ANC top routes", "tool_request": {"tool": "query", "args": {"subject": "routes", "dimensions": ["destination"], "metrics": ["passengers"], "airports": ["ANC"], "limit": 5}}}'
 ```
 
 Each call returns `{"run_id": ..., "state": "STARTED"}`. Read the result with `curl $API/api/runs/<run_id>`.
@@ -363,4 +368,4 @@ ORDER BY sequence;
   passenger share is higher than the cargo share".
 - **The DNS lookup** before a model call has no time limit.
 - **Forecasts exist for SFO only**, because no other airport here has a long monthly history.
-- **Not built yet:** query tables in the chat and API, and a page showing which data is loaded.
+- **Not built yet:** a page showing which data is loaded.

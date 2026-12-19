@@ -115,6 +115,7 @@ export type ToolRequest =
   | { tool: 'rank'; args: { region: string; year: number } }
   | { tool: 'demand'; args: { airport: string; year: number } }
   | { tool: 'forecast'; args: { airport: string; horizon: number } }
+  | { tool: 'query'; args: { subject: string; dimensions: string[]; metrics: string[]; region: string; year: number } }
 
 export interface RunRequest {
   message: string

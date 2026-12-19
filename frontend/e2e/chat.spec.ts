@@ -57,6 +57,13 @@ const EXAMPLES = [
   ['Which airports in New England', { tool: 'rank', args: { region: 'New England', year: 2025 } }],
   ['What is the unmet flight demand', { tool: 'demand', args: { airport: 'SFO', year: 2025 } }],
   ['Forecast SFO passengers', { tool: 'forecast', args: { airport: 'SFO', horizon: 12 } }],
+  [
+    'Which New England airports had',
+    {
+      tool: 'query',
+      args: { subject: 'delays', dimensions: ['airport'], metrics: ['delay_rate'], region: 'New England', year: 2025 },
+    },
+  ],
 ] as const
 
 test('every example runs its calculation directly when there is no model', async ({ page }) => {

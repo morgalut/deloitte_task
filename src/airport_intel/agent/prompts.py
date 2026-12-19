@@ -13,9 +13,14 @@ Intents:
 - long_haul: share or number of long-haul departures from ONE airport.
 - compare: traffic, seat occupancy, delays or cancellations of 2 to {MAX_AIRPORTS} named airports, side by
   side.
-- rank: rank or screen the airports of a region, for example as candidates for investment or expansion.
+- rank: one overall score for the airports of a region, as candidates for investment or expansion, or by general
+  pressure. Not for a list ordered by one named figure: that is a query.
 - demand: passenger demand, trend, seasonality, capacity or unmet demand at ONE airport, and its causes.
 - forecast: future monthly passenger numbers at ONE airport; horizon_months 1 to 12, 12 unless stated.
+- query: a table of reported figures, by airport, state, month or destination, that no intent above covers: the
+  top routes of an airport, traffic per month, or which airports have the most or fewest passengers, seats, delays
+  or cancellations, also within a region. Fill query. One average or total for a named airport is also a query,
+  with the dimension airport. Delays of named airports side by side stay a compare.
 - clarification: the question fits an intent above but cannot be planned: an airport is missing, a comparison
   names only one airport, the period is longer than one calendar year or not made of whole months, or a
   distance is not in miles. Write one short clarification_question and keep every field already known.
@@ -23,7 +28,11 @@ Intents:
 
 Fields:
 - airports: copy the codes or names the user used, one entry per airport. Do not invent a code.
-- region: only for rank, {DEFAULT_REGION} unless stated.
+- region: for rank, {DEFAULT_REGION} unless stated. For query, a region or one state if the user names it; empty
+  when airports are named or nothing is named. Empty for every other intent.
+- query: subject traffic (passengers, seats, departures, seat_occupancy), routes (the same per destination or
+  destination_country) or delays (flights, cancellation_rate, delay_rate, average_delay). sort_by, descending and
+  limit follow the user's words: "fewest" is descending false, "top 5" is limit 5; leave them out otherwise.
 - year: {DEFAULT_YEAR} unless stated. start_month and end_month: 1 and 12 unless months are stated, so
   "January" is 1 and 1.
 - threshold_miles: {DEFAULT_THRESHOLD} unless stated.
@@ -75,7 +84,7 @@ def _rows(table: Table) -> list[dict]:
 def composer_prompt(result: ToolResult, rejected: list[str] | None = None) -> str:
     facts = {
         "title": result.title, "summary": result.summary, "status": result.status,
-        "parameters": result.scope.parameters,
+        "parameters": {k: v for k, v in result.scope.parameters.items() if k != "query_id"},
         "metrics": [{"label": m.label, "state": m.state,
                      "value": _format(m.value, "percent" if m.unit.startswith("fraction") else "number"),
                      "unit": "share" if m.unit == "fraction" else m.unit.replace("fraction ", "", 1)}
