@@ -109,10 +109,12 @@ export interface Run {
   finished_at: string | null
 }
 
-export interface ToolRequest {
-  tool: 'long_haul'
-  args: { airport: string; year: number; threshold_miles: number }
-}
+export type ToolRequest =
+  | { tool: 'long_haul'; args: { airport: string; year: number; threshold_miles: number } }
+  | { tool: 'compare'; args: { airports: string[]; year: number } }
+  | { tool: 'rank'; args: { region: string; year: number } }
+  | { tool: 'demand'; args: { airport: string; year: number } }
+  | { tool: 'forecast'; args: { airport: string; horizon: number } }
 
 export interface RunRequest {
   message: string

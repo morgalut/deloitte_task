@@ -33,6 +33,9 @@ MODEL_NAMES = {
 NO_FORECAST = ("No published passenger forecast exists for {code} in the current data snapshot. "
                "Forecasts are prepared offline, not while answering: run `uv run python scripts/forecast.py` "
                "to backtest the models and publish one.")
+NO_HISTORY = ("A passenger forecast cannot be made for {name}. It needs several years of monthly passenger counts, "
+              "and the loaded data has none for this airport; in this app only San Francisco (SFO) has them. Asking "
+              "about passenger demand at {code} shows the FAA's yearly growth forecast where one is available.")
 LIMITATIONS = [
     "This forecasts passengers who were actually served (enplaned) at the airport, not demand: trips that "
     "could not be made because of capacity, fares or schedules are not in the data.",
@@ -237,12 +240,13 @@ def _choice(fc: dict, config: dict, champion: str) -> Section:
 
 
 def _missing(a, history: list[tuple[date, int]], horizon: int) -> ToolResult:
+    """Without a monthly history no forecast can be published, so the reader is not told to publish one."""
     start = _add_months(history[-1][0], 1) if history else date.today().replace(day=1)
     return ToolResult(
         tool="forecast", status="insufficient_data", title=f"Passenger forecast for {a.code}",
-        summary=NO_FORECAST.format(code=a.code),
+        summary=(NO_FORECAST if history else NO_HISTORY).format(code=a.code, name=name(a)),
         scope=ScopeView(airports=[a.code], start=start, end_exclusive=_add_months(start, horizon),
-                        direction="outbound", service="Enplaned passengers, all airlines (DataSF)",
+                        direction="outbound", service="Enplaned passengers, all airlines",
                         parameters={"horizon_months": horizon}),
         metrics=[], table=Table(columns=[Column(key="month", label="Month", kind="text")], rows=[]),
-        assumptions=[], limitations=LIMITATIONS, evidence=[])
+        assumptions=[], limitations=LIMITATIONS if history else [], evidence=[])

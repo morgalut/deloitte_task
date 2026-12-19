@@ -51,15 +51,50 @@ test('an example question leads to an answer, chart, table and source link', asy
   expect(backend.requests[0].tool_request).toBeUndefined()
 })
 
-test('the Anchorage example runs the calculation directly when there is no model', async ({ page }) => {
+const EXAMPLES = [
+  [ANCHORAGE, { tool: 'long_haul', args: { airport: 'ANC', year: 2025, threshold_miles: 3000 } }],
+  ['Compare LA and Santa Ana', { tool: 'compare', args: { airports: ['LAX', 'SNA'], year: 2025 } }],
+  ['Which airports in New England', { tool: 'rank', args: { region: 'New England', year: 2025 } }],
+  ['What is the unmet flight demand', { tool: 'demand', args: { airport: 'SFO', year: 2025 } }],
+  ['Forecast SFO passengers', { tool: 'forecast', args: { airport: 'SFO', horizon: 12 } }],
+] as const
+
+test('every example runs its calculation directly when there is no model', async ({ page }) => {
   const backend = await open(page, (b) => (b.status.model_available = false))
   await expect(page.getByText('The language model is not available.')).toBeVisible()
-  await page.getByRole('button', { name: ANCHORAGE }).click()
-  await expect(page.locator('.answer-text')).toBeVisible()
-  expect(backend.requests[0].tool_request).toEqual({
-    tool: 'long_haul',
-    args: { airport: 'ANC', year: 2025, threshold_miles: 3000 },
+  await expect(page.locator('.examples button')).toHaveCount(EXAMPLES.length)
+  // The list stays below the newest answer, so the examples can be asked one after another.
+  for (const [i, [name]] of EXAMPLES.entries()) {
+    await page.getByRole('button', { name }).click()
+    await expect(page.locator('.answer-text')).toHaveCount(i + 1)
+    await expect(page.locator('.examples')).toHaveCount(1)
+  }
+  expect(backend.requests.map((r) => r.tool_request)).toEqual(EXAMPLES.map(([, request]) => request))
+
+  await question(page).fill(ANCHORAGE)
+  await question(page).press('Enter')
+  await expect.poll(() => backend.requests.length).toBe(EXAMPLES.length + 1)
+  expect(backend.requests.at(-1)?.tool_request).toEqual(EXAMPLES[0][1])
+})
+
+test('when the model fails on a question, the examples are offered and skip the model', async ({ page }) => {
+  const backend = await open(page, (b) => {
+    b.finish = (id, request) =>
+      request.tool_request
+        ? run(id, request.message)
+        : run(id, request.message, {
+            state: 'PARTIAL',
+            answer: answer(id, { status: 'error', text: 'The AI service is unavailable right now.', result: null }),
+          })
   })
+  await page.getByRole('button', { name: 'Compare LA and Santa Ana' }).click()
+  await expect(page.getByText('The AI service is unavailable right now.').first()).toBeVisible()
+  expect(backend.requests[0].tool_request).toBeUndefined()
+
+  await page.getByRole('button', { name: 'Compare LA and Santa Ana' }).click()
+  await expect(page.locator('.answer-text')).toHaveCount(2)
+  expect(backend.requests[1].tool_request).toEqual(EXAMPLES[1][1])
+  await expect(page.locator('.examples')).toHaveCount(0)
 })
 
 test('a missing value reads "Not available", never 0', async ({ page }) => {
@@ -74,7 +109,8 @@ test('a missing value reads "Not available", never 0', async ({ page }) => {
 test('a new threshold reruns the calculation for the same airport and year', async ({ page }) => {
   const backend = await open(page, (b) => {
     b.finish = (id, request) => {
-      const miles = request.tool_request?.args.threshold_miles ?? 3000
+      const tool = request.tool_request
+      const miles = tool?.tool === 'long_haul' ? tool.args.threshold_miles : 3000
       return run(id, request.message, {
         answer: answer(id, { text: `Answer at ${miles} miles.`, result: longHaulResult(miles) }),
       })

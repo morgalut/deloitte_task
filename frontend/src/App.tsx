@@ -5,7 +5,7 @@ import { Composer } from './components/Composer'
 import { EmptyState } from './components/EmptyState'
 import { RunView } from './components/RunView'
 import { formatDate } from './format'
-import { ANCHORAGE_QUESTION, ANCHORAGE_REQUEST } from './questions'
+import { exampleRequest } from './questions'
 import { loadSessionId, saveSessionId } from './session'
 import type { Run, RunRequest, ToolRequest } from './types'
 
@@ -101,8 +101,12 @@ export default function App() {
     },
   })
 
+  const modelOffline = status.data?.model_available === false
+
   const ask = (message: string, toolRequest?: ToolRequest) => {
     if (send.isPending) return
+    // Without a model, an example still runs its calculation directly, also when it is typed.
+    if (!toolRequest && modelOffline) toolRequest = exampleRequest(message)
     send.mutate({
       message,
       idempotency_key: newKey(),
@@ -110,19 +114,7 @@ export default function App() {
     })
   }
 
-  const askExample = (question: string) =>
-    ask(
-      question,
-      question === ANCHORAGE_QUESTION && status.data?.model_available === false
-        ? ANCHORAGE_REQUEST
-        : undefined,
-    )
-
-  const askAgain = (run: Run) => {
-    const toolRequest = toolRequests.current.get(run.run_id)
-    if (toolRequest) ask(run.question, toolRequest)
-    else askExample(run.question)
-  }
+  const askAgain = (run: Run) => ask(run.question, toolRequests.current.get(run.run_id))
 
   const runs = history.data ?? []
   const loadingHistory = sessionId !== null && history.isPending
@@ -173,11 +165,11 @@ export default function App() {
             </p>
           </div>
         )}
-        {status.data?.model_available === false && (
+        {modelOffline && (
           <div className="notice">
             <p>
-              <strong>The language model is not available.</strong> The Anchorage example and the mileage
-              threshold still work because they run the calculation directly. Other questions may not be
+              <strong>The language model is not available.</strong> The example questions and the mileage
+              threshold still work because they run the calculation directly. Other questions cannot be
               understood.
             </p>
           </div>
@@ -193,18 +185,20 @@ export default function App() {
             Loading the conversation
           </p>
         ) : runs.length > 0 ? (
-          runs.map((run) => (
+          runs.map((run, i) => (
             <RunView
               key={run.run_id}
               initial={run}
               sending={send.isPending}
+              last={i === runs.length - 1}
+              modelOffline={modelOffline}
               onAsk={ask}
               onAskAgain={askAgain}
               onAnnounce={setAnnouncement}
             />
           ))
         ) : (
-          !historyFailed && <EmptyState disabled={send.isPending} onAsk={askExample} />
+          !historyFailed && <EmptyState disabled={send.isPending} onAsk={ask} />
         )}
       </main>
 

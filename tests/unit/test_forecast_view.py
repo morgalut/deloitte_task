@@ -40,15 +40,15 @@ def stored(intervals: bool = True) -> dict:
 
 
 class FakeRepo:
-    def __init__(self, forecast: dict | None):
-        self.forecast, self.asked = forecast, []
+    def __init__(self, forecast: dict | None, history=HISTORY):
+        self.forecast, self.history, self.asked = forecast, history, []
 
     def get_airport(self, code):
         return Airport(9, "SFO", "San Francisco International", "San Francisco", "CA") if code == "SFO" else None
 
     def monthly_passengers(self, snapshot_id, airport_code, activity="enplaned"):
         assert activity == "enplaned"
-        return HISTORY
+        return self.history
 
     def latest_forecast(self, snapshot_id, airport_code, measure):
         self.asked.append((snapshot_id, airport_code, measure))
@@ -97,6 +97,12 @@ def test_no_published_forecast_is_insufficient_data():
     assert r.status == "insufficient_data" and r.tool == "forecast"
     assert "scripts/forecast.py" in r.summary and r.table.rows == [] and r.chart is None
     assert r.scope.start == date(2026, 9, 1)
+
+
+def test_airport_without_monthly_history_is_not_told_to_run_the_script():
+    r = forecast_view(FakeRepo(None, history=[]), SID, "SFO", 12)
+    assert r.status == "insufficient_data" and r.chart is None and r.limitations == []
+    assert "script" not in r.summary and "monthly passenger counts" in r.summary and "FAA" in r.summary
 
 
 def test_forecast_without_champion_is_insufficient_data():

@@ -35,7 +35,7 @@ NOT_UNDERSTOOD = ("This question could not be turned into an analysis. Please re
                   "example questions.")
 UNSUPPORTED = ("This question is outside what the available data can answer. You can ask for the "
                "long-haul share of an airport, a comparison of airports, a ranking of New England airports, "
-               "or the passenger demand at an airport.")
+               "the passenger demand at an airport, or a passenger forecast for San Francisco (SFO).")
 NO_DATA = "No data is loaded yet, so no question can be answered."
 
 

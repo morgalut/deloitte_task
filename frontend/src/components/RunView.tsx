@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ApiError, getRun } from '../api'
+import { exampleRequest } from '../questions'
 import { progressText, toSteps } from '../steps'
 import type { Run, ToolRequest } from '../types'
 import { useRunEvents } from '../useRunEvents'
 import { AnswerView } from './AnswerView'
+import { ExampleList } from './ExampleList'
 import { StepList } from './StepList'
 
 const isFinished = (run: Run) => run.state !== 'STARTED' && run.state !== 'RUNNING'
@@ -12,12 +14,15 @@ const isFinished = (run: Run) => run.state !== 'STARTED' && run.state !== 'RUNNI
 interface Props {
   initial: Run
   sending: boolean
+  /** The newest question, which is the one that may offer the examples. */
+  last: boolean
+  modelOffline: boolean
   onAsk: (message: string, toolRequest?: ToolRequest) => void
   onAskAgain: (run: Run) => void
   onAnnounce: (text: string) => void
 }
 
-export function RunView({ initial, sending, onAsk, onAskAgain, onAnnounce }: Props) {
+export function RunView({ initial, sending, last, modelOffline, onAsk, onAskAgain, onAnnounce }: Props) {
   const headingId = useId()
   const section = useRef<HTMLElement>(null)
   const [stepsOpen, setStepsOpen] = useState(false)
@@ -72,6 +77,10 @@ export function RunView({ initial, sending, onAsk, onAskAgain, onAnnounce }: Pro
   }, [finished, run, onAnnounce])
 
   const steps = toSteps(events)
+  // The server answers with status "error" when the model could not read the question, and points to the
+  // examples. They skip the model here, because it has just failed.
+  const offerExamples =
+    last && finished && run.state !== 'FAILED' && (modelOffline || run.answer?.status === 'error')
 
   return (
     <article className="run" ref={section} aria-labelledby={headingId}>
@@ -108,6 +117,9 @@ export function RunView({ initial, sending, onAsk, onAskAgain, onAnnounce }: Pro
           unavailable={stepsOpen && events.length === 0 && !connected}
           onToggle={setStepsOpen}
         />
+      )}
+      {offerExamples && (
+        <ExampleList disabled={sending} onAsk={(question) => onAsk(question, exampleRequest(question))} />
       )}
     </article>
   )

@@ -46,8 +46,8 @@ the model's explanation. A checker rejects the explanation if it contains a figu
 "due to"), or a comparison word next to an airport or value from the result ("ANC is higher than ..."). The
 model gets one retry; after that the page shows the calculated summary only and says why.
 
-**Without Gemini** (no key, or the service is down) typed questions cannot be understood. In the page, the
-Anchorage example and the distance control still work. Every analysis can still be run through the API with a
+**Without Gemini** (no key, or the service is down) typed questions cannot be understood, but the five example
+questions and the distance control still work: they run the calculation directly. The API does the same with a
 `tool_request`, see [Test the API with curl](#test-the-api-with-curl).
 
 **Model calls are bounded.** The main model gets 4 seconds per call, then the fallback model gets up to 8;
@@ -216,7 +216,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 418 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 419 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```
@@ -228,7 +228,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 20 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 21 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -363,5 +363,4 @@ ORDER BY sequence;
   passenger share is higher than the cargo share".
 - **The DNS lookup** before a model call has no time limit.
 - **Forecasts exist for SFO only**, because no other airport here has a long monthly history.
-- **Not built yet:** query tables in the chat and API, a page showing which data is loaded, and running every
-  example question in the page without Gemini.
+- **Not built yet:** query tables in the chat and API, and a page showing which data is loaded.
