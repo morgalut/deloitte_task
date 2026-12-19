@@ -144,6 +144,7 @@ airport-intelligence/
 │   ├── playwright.config.ts              # Browser-test configuration
 │   ├── Dockerfile                        # Builds the page and serves it with nginx
 │   ├── nginx.conf                        # Page files, and /api passed to the backend
+│   ├── certificate.sh                    # Makes the https certificate when the container starts
 │   ├── .dockerignore                     # Files kept out of the image
 │   ├── .oxlintrc.json                     # Frontend lint configuration
 │   ├── .gitignore

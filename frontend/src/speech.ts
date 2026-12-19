@@ -35,6 +35,10 @@ export function useDictation(onText: (text: string) => void) {
   const start = () => {
     const Recognition = recognitionClass()
     if (!Recognition || active.current) return
+    if (!window.isSecureContext) {
+      setProblem('The microphone works only on a secure address, one that starts with https.')
+      return
+    }
     const recognition = new Recognition()
     recognition.lang = 'en-US'
     recognition.onresult = (event) => onText(Array.from(event.results, (r) => r[0].transcript).join(' ').trim())

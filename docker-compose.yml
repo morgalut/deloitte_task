@@ -72,8 +72,12 @@ services:
     image: airport-intelligence-frontend:local
     build:
       context: frontend
-    # FRONTEND_BIND=0.0.0.0 in .env lets phones on the same network open the page, without any login.
-    ports: ["${FRONTEND_BIND:-127.0.0.1}:5173:8080"]
+    ports:
+      - "127.0.0.1:5173:8080"
+      # https, for phones: browsers allow the microphone only there. FRONTEND_BIND=0.0.0.0 in .env opens this
+      # one address to the local network, without any login.
+      - "${FRONTEND_BIND:-127.0.0.1}:5443:8443"
+    volumes: ["certs:/certs"]
     depends_on:
       backend:
         condition: service_healthy
@@ -87,3 +91,4 @@ services:
 volumes:
   pgdata:
   rawdata:
+  certs:

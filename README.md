@@ -200,7 +200,7 @@ Then open **http://localhost:5173**. API documentation is at **http://localhost:
 | `postgres` | Database | `127.0.0.1:5440` |
 | `setup` | Prepares tables, data and forecast once, then exits | - |
 | `backend` | API | `127.0.0.1:8000` |
-| `frontend` | The built page, served by nginx, which passes `/api` to the backend | `127.0.0.1:5173` |
+| `frontend` | The built page, served by nginx, which passes `/api` to the backend | `127.0.0.1:5173`, and `5443` for phones (https) |
 
 Only this computer can reach them, because the app has no user accounts. Without `.env` the example questions
 still work. The containers use the development database passwords in `docker-compose.yml`; `.env` supplies only
@@ -257,13 +257,16 @@ The page adapts to phones and can be added to the home screen, where it opens fu
 To open it from a phone on the same Wi-Fi:
 
 1. Add `FRONTEND_BIND=0.0.0.0` to `.env` and run `docker compose up -d`. **Anyone on that network can then use the
-   app and your Gemini quota, because there is no login.** Remove the line to close it again.
-2. On the phone, open `http://<address of this computer>:5173` (`hostname -I` shows the address).
-3. Choose "Add to Home screen" in the browser menu (on an iPhone: Share, then "Add to Home Screen").
+   app and your Gemini quota, because there is no login.** Remove the line and run it again to close the app.
+2. On the phone, open `https://<address of this computer>:5443` (`hostname -I` shows the address, usually first).
+3. The browser warns once that it does not know the certificate. That is expected: the app makes its own, because
+   no public authority issues one for a home network. Choose "Advanced" and continue, only for this address.
+4. Tap "Speak" and allow the microphone.
+5. Optional: choose "Add to Home screen" in the browser menu (on an iPhone: Share, then "Add to Home Screen").
 
-Over plain `http`, Android adds a shortcut that opens in the browser, and "Speak" does not work, because browsers
-allow a full installation and the microphone only over HTTPS. An address with HTTPS needs a login in front of the
-app first.
+The `https` address is needed because browsers allow the microphone only there; `http://localhost:5173` on this
+computer is an exception. With an unknown certificate, Android may add a shortcut instead of a full installation.
+On an iPhone, use "Speak" in Safari itself if it does not work from the home screen.
 
 ### Running the API and page outside Docker
 
@@ -328,7 +331,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 31 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 32 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use

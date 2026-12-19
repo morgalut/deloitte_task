@@ -99,3 +99,11 @@ test('a browser without speech features shows no voice buttons', async ({ page }
   await expect(page.getByRole('button', { name: 'Read aloud' })).toHaveCount(0)
   await expect(page.getByText('online service')).toHaveCount(0)
 })
+
+test('on an insecure address the microphone is explained, not started', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }))
+  await open(page, 'simulated')
+  await page.getByRole('button', { name: 'Speak' }).click()
+  await expect(page.getByText('only on a secure address, one that starts with https')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Speak' })).toBeEnabled()
+})
