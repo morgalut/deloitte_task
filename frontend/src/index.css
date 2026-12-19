@@ -448,6 +448,15 @@ td {
   overflow-wrap: anywhere;
 }
 
+.coverage {
+  margin-bottom: 1.5rem;
+}
+
+.coverage[open] summary {
+  margin-bottom: 0.5rem;
+}
+
+.coverage summary,
 .steps summary {
   width: fit-content;
   cursor: pointer;

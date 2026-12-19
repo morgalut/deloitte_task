@@ -128,10 +128,24 @@ export interface RunCreated {
   state: RunState
 }
 
+export interface Partition {
+  key: string
+  rows: number
+  first: string | null
+  last: string | null
+  /** The states kept when loading, "AK+CA"; empty or absent when the file was not filtered. */
+  scope?: string
+}
+
+export interface Coverage {
+  sources?: Record<string, { rows: number; rejected: number; partitions: Partition[] }>
+  gaps?: string[]
+}
+
 export interface DataStatus {
   snapshot_id: string | null
   created_at: string | null
-  coverage: unknown
+  coverage: Coverage | null
   model_available: boolean
 }
 

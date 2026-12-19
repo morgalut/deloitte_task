@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { ApiError, createRun, createSession, getDataStatus, getMessages } from './api'
 import { Composer } from './components/Composer'
+import { DataCoverage } from './components/DataCoverage'
 import { EmptyState } from './components/EmptyState'
 import { RunView } from './components/RunView'
 import { formatDate } from './format'
@@ -144,6 +145,7 @@ export default function App() {
       </header>
 
       <main className="main">
+        {status.data?.coverage && <DataCoverage coverage={status.data.coverage} />}
         {loadError && !send.isError && (
           <div className="notice" role="alert">
             <p>

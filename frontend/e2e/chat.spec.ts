@@ -287,3 +287,42 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+test('the loaded data is listed, and a state with a gap has its own row', async ({ page }) => {
+  const year = (state: string, y: number, rows: number) => ({
+    key: `${state}-${y}`, rows, first: `${y}-01-01`, last: `${y}-12-01`, scope: '',
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  const backend = await open(page, (b) => {
+    b.status.coverage = {
+      gaps: [],
+      sources: {
+        BTS_T100: {
+          rows: 1600,
+          rejected: 3,
+          partitions: [year('AK', 2024, 100), year('AK', 2025, 200), year('CA', 2024, 300), year('CA', 2025, 400), year('VT', 2025, 600)],
+        },
+        FAA_TAF: { rows: 50, rejected: 0, partitions: [{ key: '2025', rows: 50, first: null, last: null, scope: 'AK+CA' }] },
+      },
+    }
+  })
+  const table = page.getByRole('table', { name: 'Which data is loaded' })
+  await expect(table).toBeHidden()
+  await page.getByText('Which data is loaded').click()
+  const cells = (name: RegExp) => table.getByRole('row', { name }).getByRole('cell')
+  const t100 = 'BTS T-100: traffic by route'
+  await expect(cells(/AK, CA Jan 2024/)).toHaveText([t100, 'AK, CA', 'Jan 2024 to Dec 2025', '1,000'])
+  await expect(cells(/VT/)).toHaveText([t100, 'VT', 'Jan 2025 to Dec 2025', '600'])
+  await expect(cells(/FAA/)).toHaveText(['FAA airport forecast', 'AK, CA', '2025 edition', '50'])
+  await expect(page.getByText('3 rows failed the loading checks')).toBeVisible()
+  await expectNoPageOverflow(page)
+
+  // On a wide screen the whole table fits, with every loaded state in one row.
+  const states = ['AK', 'CA', 'CT', 'MA', 'ME', 'NH', 'RI', 'VT']
+  backend.status.coverage!.sources!.BTS_T100.partitions = states.flatMap((s) => [year(s, 2024, 99999), year(s, 2025, 99999)])
+  await page.setViewportSize({ width: 1000, height: 800 })
+  await page.reload()
+  await page.getByText('Which data is loaded').click()
+  await expect(cells(/T-100/)).toContainText([t100, states.join(', ')])
+  expect(await page.locator('.coverage .table-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})

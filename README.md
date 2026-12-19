@@ -21,6 +21,9 @@ Answers show the main table and chart, plus extra tables where they help, each w
 example SNA's legal passenger caps, the New England airports that could not be fully scored, or SFO's
 reported delay causes and cancellation reasons.
 
+More detail: [architecture](docs/architecture.md), [scoring policy](docs/scoring-policy.md),
+[feasibility and limitations](docs/feasibility-and-limitations.md), [API contract](docs/api-contract.md).
+
 ## Design
 
 ```mermaid
@@ -151,6 +154,7 @@ Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
 | [NOAA Aviation Weather API](https://aviationweather.gov/data/api/) | Airport ICAO codes and coordinates (REST API) | – | current |
 | [John Wayne Airport settlement](https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement/) | SNA passenger caps, quoted by hand in `data/facts/verified_facts.json` | 4 facts | to 2030 |
 
+- **In the page:** "Which data is loaded" at the top lists every source with its states, period and row count.
 - **States loaded:** the six New England states (CT, MA, ME, NH, RI, VT), Alaska and California.
 - **Raw files:** downloads are kept in `data/raw/` (about 360 MB, not in git), named by content hash. Running
   the ingest again reuses them and adds no rows.
@@ -230,7 +234,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 21 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 22 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -368,4 +372,3 @@ ORDER BY sequence;
   passenger share is higher than the cargo share".
 - **The DNS lookup** before a model call has no time limit.
 - **Forecasts exist for SFO only**, because no other airport here has a long monthly history.
-- **Not built yet:** a page showing which data is loaded.
