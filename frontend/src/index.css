@@ -545,3 +545,42 @@ td {
 .section-list td {
   vertical-align: top;
 }
+
+/* Phones and tablets: controls big enough for a finger, and no zooming in when a field is tapped (iOS zooms
+   below 16px). Comes last, so it wins over the desktop sizes above. */
+@media (pointer: coarse) {
+  button,
+  summary,
+  .threshold input,
+  .composer textarea {
+    min-height: 2.9375rem;
+  }
+
+  summary {
+    align-content: center;
+  }
+
+  input,
+  .composer textarea {
+    font-size: 16px;
+  }
+
+  .composer textarea {
+    padding-block: 0.625rem;
+  }
+}
+
+/* Opened from the home screen, the page fills the display: keep clear of the notch and the home bar. */
+.header {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.composer {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.header,
+.main,
+.composer {
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}

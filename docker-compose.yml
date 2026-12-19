@@ -36,6 +36,54 @@ services:
         condition: service_healthy
     restart: "no"
 
+  backend:
+    image: airport-intelligence-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "airport_intel.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # Gemini and Langfuse keys. Without the file the example questions still work.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Inside Docker the database has another address than in .env.
+      DATABASE_URL: postgresql+psycopg://airport:airport_dev@postgres:5432/airport
+      DATABASE_READONLY_URL: postgresql+psycopg://airport_reader:airport_reader_dev@postgres:5432/airport
+      DATABASE_QUERY_URL: postgresql+psycopg://airport_query:airport_query_dev@postgres:5432/airport
+      RAW_DIR: /app/data/raw
+    init: true
+    # Only this computer can reach the app: it has no user accounts.
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  frontend:
+    image: airport-intelligence-frontend:local
+    build:
+      context: frontend
+    # FRONTEND_BIND=0.0.0.0 in .env lets phones on the same network open the page, without any login.
+    ports: ["${FRONTEND_BIND:-127.0.0.1}:5173:8080"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
 volumes:
   pgdata:
   rawdata:

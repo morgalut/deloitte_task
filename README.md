@@ -184,18 +184,27 @@ Checked against independent measurements (`tests/integration/`):
 
 ## Run it locally
 
-### Automatic Docker setup
+### Everything in Docker
 
-Docker runs **PostgreSQL and the setup scripts only**. From the repository directory:
+Docker runs the whole app and needs no local Python or Node. From the repository directory:
 
 ```bash
+cp .env.example .env            # first time only; set GEMINI_API_KEY for free-text questions
 docker compose up --build -d
 ```
 
-Docker needs no local Python installation for database preparation. The API and frontend run locally
-using [uv](https://docs.astral.sh/uv/) and Node 22. Docker setup does not need `.env` or Gemini credentials;
-it uses the internal database address and the development credentials that match `.env.example`.
-PostgreSQL is exposed locally on `127.0.0.1:5440`.
+Then open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
+
+| Container | What it does | Address on this computer |
+|---|---|---|
+| `postgres` | Database | `127.0.0.1:5440` |
+| `setup` | Prepares tables, data and forecast once, then exits | - |
+| `backend` | API | `127.0.0.1:8000` |
+| `frontend` | The built page, served by nginx, which passes `/api` to the backend | `127.0.0.1:5173` |
+
+Only this computer can reach them, because the app has no user accounts. Without `.env` the example questions
+still work. The containers use the development database passwords in `docker-compose.yml`; `.env` supplies only
+the model and tracing settings. After changing `.env`, run `docker compose up -d` again.
 
 Startup runs in this order:
 
@@ -206,12 +215,12 @@ Startup runs in this order:
    no separate website preflight that could prevent use of a valid cache.
 4. Setup publishes the SFO passenger forecast if the snapshot has no published forecast for the current
    forecasting code (including the CLI's model choices and defaults). Otherwise, it reuses the existing forecast.
-5. Setup exits. Start the local API and frontend after confirming setup succeeded.
+5. Setup exits. `backend` starts only if setup succeeded, and `frontend` once the backend is ready.
 
 First startup needs internet access for image/package builds and any uncached public data, and can take
 several minutes or longer for downloads and forecast backtesting. An exited `setup` container with code
 **0** is expected. On later starts, an existing snapshot and matching forecast avoid downloads and model
-fitting. Check that setup exited with code 0 before using the local application. Inspect and retry failures:
+fitting. If the page does not open, look at setup first, then retry:
 
 ```bash
 docker compose logs -f setup
@@ -219,27 +228,10 @@ docker compose ps -a
 docker compose up -d
 ```
 
-After setup succeeds, prepare the local application:
+Watch the app with `docker compose logs -f backend`, and stop it with `docker compose down`.
 
-```bash
-cp .env.example .env   # first setup only; set GEMINI_API_KEY for free-text questions
-uv sync
-```
-
-Start the API and frontend in separate terminals:
-
-```bash
-uv run uvicorn airport_intel.main:app --host 127.0.0.1 --port 8000
-```
-
-```bash
-cd frontend && npm ci && npm run dev
-```
-
-Open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
 Without a Gemini key, or while Gemini does not answer, the example questions still work because they run the
-calculation directly. Other typed
-questions need a key.
+calculation directly. Other typed questions need a key.
 
 Database rows and raw downloads are retained in separate named volumes, `pgdata` and `rawdata`.
 `docker compose down` preserves both. **`docker compose down -v` deletes both.**
@@ -259,9 +251,23 @@ For a statistics-only installation, override the `setup` command in a Compose ov
 `["python", "-m", "scripts.setup", "--skip-forecast"]`. Forecast generation is required by the default
 setup configuration, so a forecast publication failure otherwise causes setup to exit unsuccessfully.
 
-### Running individual components outside Docker
+### On a phone
 
-Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
+The page adapts to phones and can be added to the home screen, where it opens full screen with its own icon.
+To open it from a phone on the same Wi-Fi:
+
+1. Add `FRONTEND_BIND=0.0.0.0` to `.env` and run `docker compose up -d`. **Anyone on that network can then use the
+   app and your Gemini quota, because there is no login.** Remove the line to close it again.
+2. On the phone, open `http://<address of this computer>:5173` (`hostname -I` shows the address).
+3. Choose "Add to Home screen" in the browser menu (on an iPhone: Share, then "Add to Home Screen").
+
+Over plain `http`, Android adds a shortcut that opens in the browser, and "Speak" does not work, because browsers
+allow a full installation and the microphone only over HTTPS. An address with HTTPS needs a login in front of the
+app first.
+
+### Running the API and page outside Docker
+
+For development. Ports 8000 and 5173 must be free: run `docker compose stop frontend backend` first. Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
 
 ```bash
 cd airport-intelligence
@@ -322,7 +328,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 29 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 31 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -347,6 +353,7 @@ a Chromium you already have, set its path: `CHROMIUM_PATH=/path/to/chrome npm ru
 | `tests/unit/test_investment.py` | Project size from passenger fees: hand-checked sums, limits, missing years, score unchanged |
 | `tests/unit/test_architecture.py` | Layers only import inwards |
 | `frontend/e2e/chat.spec.ts` | Chat page with test fixtures: answers, threshold change, errors, reload, 360 px width |
+| `frontend/e2e/mobile.spec.ts` | A conversation by touch on a phone, control sizes, installing as an app |
 | `frontend/e2e/voice.spec.ts` | Speaking a question and reading an answer aloud, with simulated speech; a browser without it |
 | `frontend/e2e/sections.spec.ts` | Extra result tables (limits, second ranking, unscored airports), the fee assumptions form, 360 px width |
 | `frontend/e2e/forecast-format.spec.ts` | Number formatting in forecast answers |

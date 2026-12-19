@@ -12,8 +12,8 @@ Python package marker files (`__init__.py`), generated files, installed dependen
 airport-intelligence/
 ├── pyproject.toml                         # Python dependencies, packaging, pytest and Ruff settings
 ├── uv.lock                                # Locked Python dependencies
-├── docker-compose.yml                     # PostgreSQL and one-off setup scripts only
-├── Dockerfile                             # Python image for migrations, ingestion and forecasting
+├── docker-compose.yml                     # Database, one-off setup, backend and frontend
+├── Dockerfile                             # Python image for setup and the backend API
 ├── .dockerignore                          # Excludes local secrets, caches and generated build files
 ├── .env.example                           # Example settings for the locally running application
 ├── .gitignore
@@ -142,9 +142,14 @@ airport-intelligence/
 │   ├── tsconfig.app.json
 │   ├── tsconfig.node.json
 │   ├── playwright.config.ts              # Browser-test configuration
+│   ├── Dockerfile                        # Builds the page and serves it with nginx
+│   ├── nginx.conf                        # Page files, and /api passed to the backend
+│   ├── .dockerignore                     # Files kept out of the image
 │   ├── .oxlintrc.json                     # Frontend lint configuration
 │   ├── .gitignore
 │   ├── public/
+│   │   ├── manifest.json                 # Name and icons of the installed app
+│   │   ├── *.png                         # Home-screen icons
 │   │   └── favicon.svg
 │   ├── src/
 │   │   ├── main.tsx                      # React entry point
@@ -177,6 +182,7 @@ airport-intelligence/
 │       ├── chat.spec.ts                  # Chat behavior tests
 │       ├── sections.spec.ts              # Analytical-section rendering tests
 │       ├── voice.spec.ts                 # Voice tests with simulated speech
+│       ├── mobile.spec.ts                # Phone layout, touch and installation
 │       └── forecast-format.spec.ts       # Forecast formatting tests
 │
 └── tests/
@@ -245,4 +251,4 @@ airport-intelligence/
 | `ui/` | `frontend/` |
 | `tests/benchmarks/` | Existing benchmark-related coverage is distributed across `tests/unit/`, `tests/integration/`, and `frontend/e2e/`. |
 
-These mappings identify where existing responsibilities live. They do not assert that all capabilities in the supplied specification are implemented or equivalent. No new schema, endpoint, scoring formula, threshold, provider, dependency, or Docker service is introduced by this document.
+These mappings identify where existing responsibilities live. They do not assert that all capabilities in the supplied specification are implemented or equivalent. No new schema, endpoint, scoring formula, threshold, provider, or dependency is introduced by this document.
