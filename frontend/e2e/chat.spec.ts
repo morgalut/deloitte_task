@@ -326,3 +326,30 @@ test('the loaded data is listed, and a state with a gap has its own row', async 
   await expect(cells(/T-100/)).toContainText([t100, states.join(', ')])
   expect(await page.locator('.coverage .table-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 })
+
+test('a new session clears the page, forgets the old one and starts with the next question', async ({ page }) => {
+  const backend = await open(page)
+  const button = page.getByRole('button', { name: 'New session' })
+  await expect(button).toHaveCount(0) // nothing to leave yet
+
+  await question(page).fill('First question')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'First question' })).toBeVisible()
+  await question(page).fill('Not sent yet')
+  await button.click()
+
+  await expect(page.getByRole('heading', { name: 'First question' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: ANCHORAGE })).toBeVisible()
+  await expect(question(page)).toBeFocused()
+  await expect(question(page)).toHaveValue('Not sent yet')
+  await expect(button).toHaveCount(0)
+  expect(backend.sessionsCreated).toBe(1) // no empty session is made on the server
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: ANCHORAGE })).toBeVisible()
+  await question(page).fill('Second question')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Second question' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'First question' })).toHaveCount(0)
+  expect(backend.sessionsCreated).toBe(2)
+})

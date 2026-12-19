@@ -117,6 +117,15 @@ export default function App() {
 
   const askAgain = (run: Run) => ask(run.question, toolRequests.current.get(run.run_id))
 
+  // The server makes the session when the first question is sent. Text typed but not sent is kept.
+  const startNewSession = () => {
+    changeSession(null)
+    setSessionLost(false)
+    send.reset()
+    setAnnouncement('New session started.')
+    document.querySelector('textarea')?.focus()
+  }
+
   const runs = history.data ?? []
   const loadingHistory = sessionId !== null && history.isPending
   const historyFailed = history.isError && !history.data
@@ -142,6 +151,11 @@ export default function App() {
                   ? `Data loaded ${formatDate(status.data.created_at)}`
                   : 'Data loaded'}
         </p>
+        {sessionId !== null && (
+          <button type="button" onClick={startNewSession} disabled={send.isPending}>
+            New session
+          </button>
+        )}
       </header>
 
       <main className="main">

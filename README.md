@@ -21,6 +21,9 @@ Answers show the main table and chart, plus extra tables where they help, each w
 example SNA's legal passenger caps, the New England airports that could not be fully scored, or SFO's
 reported delay causes and cancellation reasons.
 
+**New session:** the button at the top starts an empty conversation, so follow-ups no longer use earlier questions.
+The earlier conversation stays in the database, but the page has no list to reopen it.
+
 **Voice:** "Speak" writes your words into the question box so you can check them before sending. "Read aloud" reads
 an answer. Both use the browser's own features and are hidden where it has none.
 
@@ -318,7 +321,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 28 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 29 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use

@@ -180,6 +180,11 @@ button.primary:hover:not(:disabled) {
   border-bottom: 1px solid var(--border);
 }
 
+/* Keeps the button at the right edge, next to the data date. */
+.header h1 {
+  margin-right: auto;
+}
+
 .header p {
   font-size: 0.8125rem;
   color: var(--muted);
