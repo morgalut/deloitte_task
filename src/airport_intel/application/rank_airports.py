@@ -256,6 +256,13 @@ def _usd(v: Decimal) -> str:
     return "less than $0.1 million" if v else "$0"
 
 
+def _why_first(row: dict) -> str:
+    """Where the leader's points come from, largest first."""
+    parts = sorted(SCREEN_V1.indicators, key=lambda i: row[f"points_{i.key}"], reverse=True)
+    listed = ", ".join(f"{i.label.lower().replace('faa', 'FAA')} {row[f'points_{i.key}']:.1f} of {i.weight * 100:.0f}" for i in parts)
+    return f" {row['airport']} ranks first because of these points: {listed}."
+
+
 def _project_summary(top: list[Airport], eligible: list[Airport], sizes: dict[int, Repayable | None],
                      inputs: Investment) -> str:
     known = [f"{_usd(r.amounts['middle'])} at {a.code}" for a in top if (r := sizes[a.airport_id])]
@@ -345,6 +352,8 @@ def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, yea
                                   f"fee_funded_project_{a.code}"))
 
     summary = _summary(region, year, len(eligible), full, reduced, by_id, top)
+    if main_rows:
+        summary += _why_first(main_rows[0])
     summary += _project_summary(top, eligible, sizes, investment)
     if region == ALL_LOADED:
         summary = (f"This covers the {len(coverage.states)} loaded states ({', '.join(coverage.states)}), not the "

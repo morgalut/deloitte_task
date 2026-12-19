@@ -15,7 +15,7 @@ It answers six kinds of question:
 | Forecast SFO passengers for the next 12 months. | Monthly passengers with an 80% range, the model chosen by backtesting, and its past error. SFO only |
 | Which New England airports had the highest share of delayed departures? | A table of traffic, routes or delays by airport, state, month or destination, for named airports, a state or a region |
 
-Follow-up questions keep the context, for example "what about 2500 miles?" or "same period, add BOS".
+Follow-up questions keep the context, for example "what about 2500 miles?", "why is it first?" or "same period, add BOS".
 
 Answers show the main table and chart, plus extra tables where they help, each with its own title: for
 example SNA's legal passenger caps, the New England airports that could not be fully scored, or SFO's
@@ -237,7 +237,8 @@ cd frontend && npm ci && npm run dev
 ```
 
 Open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
-Without a Gemini key, the example questions still work because they run the calculation directly. Other typed
+Without a Gemini key, or while Gemini does not answer, the example questions still work because they run the
+calculation directly. Other typed
 questions need a key.
 
 Database rows and raw downloads are retained in separate named volumes, `pgdata` and `rawdata`.
@@ -309,7 +310,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 484 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 493 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```

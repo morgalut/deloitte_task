@@ -18,6 +18,7 @@ from airport_intel.agent.plan import (
     MIN_YEAR,
     Plan,
     assumed_aliases,
+    example_plan,
     resolve_airport,
 )
 from airport_intel.agent.state import AgentState, RunContext
@@ -73,19 +74,22 @@ def resolve_context(state: AgentState, runtime: Context) -> dict:
 
 
 def make_plan(state: AgentState, runtime: Context) -> dict:
-    ctx = runtime.context
+    ctx, notes, source = runtime.context, [], "model"
     if state["direct"]:
-        plan = state["plan"]
+        plan, source = state["plan"], "request"
     else:
         try:
             plan = ctx.llm.generate("plan", system=prompts.PLANNER, schema=Plan,
                                     prompt=prompts.planner_prompt(state["question"], state["previous_plan"]))
         except LLMError as e:
-            return _answer(state, "error", NOT_UNDERSTOOD if e.reason == "invalid_output" else OFFLINE)
+            if not (plan := example_plan(state["question"])):
+                return _answer(state, "error", NOT_UNDERSTOOD if e.reason == "invalid_output" else OFFLINE)
+            source = "example"
+            notes.append("The AI service did not answer, so this example question was calculated without it.")
     ctx.emit("plan.created", "plan",
-             payload={"source": "request" if state["direct"] else "model",
+             payload={"source": source,
                       **plan.model_dump(exclude={"clarification_question"})})
-    return {"plan": plan}
+    return {"plan": plan, "notes": notes}
 
 
 def check_scope(state: AgentState, runtime: Context) -> dict:
@@ -132,7 +136,7 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
                                      "cancellations, and by airport, state, month or destination?")
         if codes and plan.region:
             return _ask(state, plan, "Should the table cover the named airports or the whole region?")
-    notes = assumed_aliases(state["question"], codes)
+    notes = [*state["notes"], *assumed_aliases(state["question"], codes)]
     if plan.region and plan.intent not in ("rank", "query"):
         notes.append(f"This analysis covers the named airports only; the region '{plan.region}' was not used.")
         plan = plan.model_copy(update={"region": None})

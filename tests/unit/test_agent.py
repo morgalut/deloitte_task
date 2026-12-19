@@ -1,6 +1,7 @@
 """The workflow with a fake model and a fake repository: no network, no database."""
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from pydantic import ValidationError
 
 from airport_intel.agent import graph, prompts
 from airport_intel.agent.llm import BoundedLLM, Limits
-from airport_intel.agent.plan import Plan, resolve_airport
+from airport_intel.agent.plan import EXAMPLES, Plan, resolve_airport
 from airport_intel.agent.state import RunContext
 from airport_intel.application.ports import LLMError, LLMReply
 from airport_intel.domain.airport import Airport
@@ -20,7 +21,9 @@ AIRPORTS = [Airport(1, "ANC", "Ted Stevens Anchorage International", "Anchorage"
             Airport(3, "LAX", "Los Angeles International", "Los Angeles", "CA"),
             Airport(4, "BOS", "General Edward Lawrence Logan International", "Boston", "MA"),
             Airport(5, "PDX", "Portland International", "Portland", "OR"),
-            Airport(6, "PWM", "Portland International Jetport", "Portland", "ME")]
+            Airport(6, "PWM", "Portland International Jetport", "Portland", "ME"),
+            Airport(7, "SFO", "San Francisco International", "San Francisco", "CA"),
+            Airport(8, "SNA", "John Wayne Airport-Orange County", "Santa Ana", "CA")]
 
 
 class FakeRepo:
@@ -287,3 +290,21 @@ def test_a_wrong_fee_asks_and_is_not_kept(calls):
 def test_fee_assumptions_are_kept_for_follow_ups(calls):
     final, _, _ = run("use $3", FakeModel({"intent": "rank", "investment": {"fee_usd": 3}}, EXPLANATION))
     assert calls[0].investment.fee_usd == 3 and final["next_plan"]["investment"]["fee_usd"] == 3
+
+
+@pytest.mark.parametrize("question", list(EXAMPLES))
+def test_example_questions_work_while_the_model_is_down(calls, question):
+    final, _, events = run(question, FakeModel(LLMError("http_503", retryable=True)))
+    assert calls and final["answer"].result and final["answer"].text_source == "deterministic"
+    assert "calculated without it" in " ".join(final["answer"].notes)
+    assert [p["source"] for t, _, p in events if t == "plan.created"] == ["example"]
+
+
+def test_the_example_list_matches_the_page():
+    page = (Path(__file__).parents[2] / "frontend/src/questions.ts").read_text()
+    assert all(f"'{q}'" in page for q in EXAMPLES)
+    assert page.count("{ tool: '") + page.count("tool: 'query'") == len(EXAMPLES)
+
+
+def test_the_planner_is_told_to_repeat_the_analysis_for_a_why_question():
+    assert "repeats the previous plan unchanged" in graph.prompts.PLANNER

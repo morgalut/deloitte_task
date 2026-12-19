@@ -49,6 +49,25 @@ class Plan(Contract):
         return date(self.year, self.start_month, 1), end
 
 
+# The example questions of the page (frontend/src/questions.ts), so that they work while the model is unavailable.
+EXAMPLES = {
+    "What is the percentage of long haul flights out of Anchorage airport?": Plan(
+        intent="long_haul", airports=["ANC"]),
+    "Compare LA and Santa Ana airport congestion levels.": Plan(intent="compare", airports=["LAX", "SNA"]),
+    "Which airports in New England are strong candidates for terminal expansion?": Plan(
+        intent="rank", region=DEFAULT_REGION),
+    "What is the unmet flight demand in SFO airport and why?": Plan(intent="demand", airports=["SFO"]),
+    "Forecast SFO passengers for the next 12 months.": Plan(intent="forecast", airports=["SFO"]),
+    "Which New England airports had the highest share of delayed departures?": Plan(
+        intent="query", region=DEFAULT_REGION,
+        query=QueryChoice(subject="delays", dimensions=["airport"], metrics=["delay_rate"])),
+}
+
+
+def example_plan(question: str) -> Plan | None:
+    return EXAMPLES.get(question.strip())
+
+
 GENERIC = {"airport", "airports", "the", "of", "in", "at"}
 # "LA" could mean the whole metro area. The main airport is used and the answer says so.
 ALIASES = {"la": "LAX"}

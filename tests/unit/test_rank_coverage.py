@@ -105,3 +105,10 @@ def test_assess_coverage_flags_a_single_missing_year():
     manifest = {"BTS_T100": [_year("CT", 2024), _year("CT", 2025), _year("MA", 2025)]}
     cov = assess_coverage(manifest, ("CT", "MA"), 2025)
     assert cov.missing == {"MA": [2024]} and cov.covered_states == ("CT",)
+
+
+def test_the_summary_says_what_put_the_leader_first():
+    r = rank_airports(FakeRepo(NEW_ENGLAND), snapshot_id=SID)
+    row = r.table.rows[0]
+    assert f"{row['airport']} ranks first because of these points: " in r.summary
+    assert f"passenger growth {row['points_growth']:.1f} of 25" in r.summary
