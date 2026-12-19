@@ -140,7 +140,7 @@ Remove `.env.production.local` before you build the page for Docker by hand. The
 | `/ready` says `"snapshot":null` | Step 2.4 did not finish |
 | Render says "Application exited early" or "No open ports detected", and its log shows `[setup]` | The service runs the data loading instead of the API. Clear **Docker Command** in the service's settings and deploy the newest commit |
 | Example questions work, typed ones do not | `GEMINI_API_KEY` is missing or its quota is used up |
-| "This table took too long to calculate" | The free database was busy. Try again, or ask for fewer airports |
+| "This table took too long to calculate" | `QUERY_TIMEOUT_SECONDS` = `20` is missing at Render, or the free database was busy. Try again, or ask for fewer airports |
 | Supabase answers with error 402 | The organization is above its free quota |
 
 ## What was tested
@@ -154,7 +154,10 @@ On 20 December 2026:
   took between 2 and 8 seconds. Right after loading it is slowest, while Postgres tidies up the new tables.
 - The page was served by the Firebase emulator from another address than the backend.
 
-Not tested: the backend at Render and the page at Firebase themselves.
+- Live: the page at <https://airport-intelligence-app.web.app> and the backend at <https://deloitte-task.onrender.com>
+  answered questions from a desktop and a phone-sized browser, in about 3 to 18 seconds.
+
+Not tested: a real phone with a microphone.
 
 Limits of the free plans, read on the same day:
 [Render](https://render.com/docs/free), [Supabase size](https://supabase.com/docs/guides/platform/database-size),

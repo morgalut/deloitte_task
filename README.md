@@ -272,6 +272,8 @@ On an iPhone, use "Speak" in Safari itself if it does not work from the home scr
 
 ### In the cloud
 
+Live: <https://airport-intelligence-app.web.app>. After a break the first answer takes about a minute longer.
+
 [docs/deployment.md](docs/deployment.md) explains how to run the page on Firebase Hosting, the backend on Render and
 the database on Supabase.
 
