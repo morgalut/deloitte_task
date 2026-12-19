@@ -28,7 +28,8 @@ def _compare(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolRe
 def _rank(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:
     from airport_intel.application.rank_airports import rank_airports
 
-    return rank_airports(repo, snapshot_id=snapshot_id, region=plan.region or DEFAULT_REGION, year=plan.year)
+    return rank_airports(repo, snapshot_id=snapshot_id, region=plan.region or DEFAULT_REGION, year=plan.year,
+                         investment=plan.investment)
 
 
 def _demand(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:

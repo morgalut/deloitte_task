@@ -8,8 +8,9 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from airport_intel.application.query import QueryChoice
-from airport_intel.domain.airport import Airport
+from airport_intel.domain.airport import STATE_NAMES, Airport
 from airport_intel.domain.contracts import Contract
+from airport_intel.domain.investment import Investment
 
 DEFAULT_YEAR, DEFAULT_THRESHOLD = 2025, 3000
 MIN_YEAR, MAX_YEAR = 1990, 2100
@@ -37,6 +38,8 @@ class Plan(Contract):
     horizon_months: int = Field(default=DEFAULT_HORIZON, description="Only with intent 'forecast': months ahead, "
                                                                      f"1-{MAX_HORIZON}.")
     query: QueryChoice | None = Field(default=None, description="Only with intent 'query': what the table shows.")
+    investment: Investment | None = Field(
+        default=None, description="Only with intent 'rank', and only the assumptions the user states.")
     clarification_question: str | None = Field(
         default=None, max_length=300, description="Only with intent 'clarification'.")
 
@@ -49,8 +52,6 @@ class Plan(Contract):
 GENERIC = {"airport", "airports", "the", "of", "in", "at"}
 # "LA" could mean the whole metro area. The main airport is used and the answer says so.
 ALIASES = {"la": "LAX"}
-STATES = {"CT": "connecticut", "MA": "massachusetts", "ME": "maine", "NH": "new hampshire",
-          "RI": "rhode island", "VT": "vermont", "AK": "alaska", "CA": "california"}
 
 
 def _words(s: str) -> set[str]:
@@ -71,7 +72,7 @@ def resolve_airport(query: str, airports: list[Airport]) -> list[Airport]:
     if not words:
         return []
     found = [a for a in airports
-             if words <= _words(f"{a.code} {a.name} {a.city} {a.state} {STATES.get(a.state, '')}")]
+             if words <= _words(f"{a.code} {a.name} {a.city} {a.state} {STATE_NAMES.get(a.state, '')}")]
 
     # Narrow step by step: the city itself before a neighbour named after it, then its international airport.
     in_city = [a for a in found if _words(a.city) <= words]

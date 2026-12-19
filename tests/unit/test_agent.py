@@ -276,3 +276,14 @@ def test_choices_that_an_analysis_cannot_use_are_named(calls):
     final, _, _ = run("Compare", FakeModel({"intent": "compare", "airports": ["ANC", "BOS"], "region": "New England"},
                                            EXPLANATION))
     assert "'New England' was not used" in " ".join(final["answer"].notes) and final["next_plan"]["region"] is None
+
+
+def test_a_wrong_fee_asks_and_is_not_kept(calls):
+    final, _, _ = run("use a $9 fee", FakeModel({"intent": "rank", "investment": {"fee_usd": 9}}))
+    assert final["answer"].status == "clarification" and "legal maximum" in final["answer"].text and not calls
+    assert final["next_plan"]["investment"] is None
+
+
+def test_fee_assumptions_are_kept_for_follow_ups(calls):
+    final, _, _ = run("use $3", FakeModel({"intent": "rank", "investment": {"fee_usd": 3}}, EXPLANATION))
+    assert calls[0].investment.fee_usd == 3 and final["next_plan"]["investment"]["fee_usd"] == 3

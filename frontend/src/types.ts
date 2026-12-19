@@ -109,10 +109,18 @@ export interface Run {
   finished_at: string | null
 }
 
+/** Assumptions for the project size that fees of extra passengers could repay. */
+export interface Investment {
+  fee_usd: number
+  years: number
+  interest_percent: number
+  growth_percent: number
+}
+
 export type ToolRequest =
   | { tool: 'long_haul'; args: { airport: string; year: number; threshold_miles: number } }
   | { tool: 'compare'; args: { airports: string[]; year: number } }
-  | { tool: 'rank'; args: { region: string; year: number } }
+  | { tool: 'rank'; args: { region: string; year: number; investment?: Investment } }
   | { tool: 'demand'; args: { airport: string; year: number } }
   | { tool: 'forecast'; args: { airport: string; horizon: number } }
   | { tool: 'query'; args: { subject: string; dimensions: string[]; metrics: string[]; region: string; year: number } }

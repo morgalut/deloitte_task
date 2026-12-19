@@ -63,6 +63,13 @@ const SERVICE: Record<string, string> = {
   pax_and_charter: 'Passenger and charter',
 }
 
+const PARAMETER: Record<string, string> = {
+  fee_usd: 'Fee per passenger, US$',
+  years: 'Years to repay',
+  interest_percent: 'Interest rate, %',
+  growth_percent: 'Share of FAA growth, %',
+}
+
 function sentence(key: string): string {
   const words = key.replaceAll('_', ' ')
   return words.charAt(0).toUpperCase() + words.slice(1)
@@ -105,7 +112,7 @@ export function scopeLabels(scope: ScopeView): [string, string][] {
   for (const [key, value] of Object.entries(scope.parameters)) {
     if (key === 'query_id') continue // an internal reference
     if (key === 'threshold_miles') labels.push(['Threshold', `${formatValue(value, 'count')} miles`])
-    else labels.push([sentence(key), typeof value === 'number' ? String(value) : formatValue(value, 'text')])
+    else labels.push([PARAMETER[key] ?? sentence(key), typeof value === 'number' ? String(value) : formatValue(value, 'text')])
   }
   return labels
 }

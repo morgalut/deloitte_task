@@ -1,4 +1,5 @@
 import type { FormEvent, KeyboardEvent } from 'react'
+import { useDictation } from '../speech'
 
 interface Props {
   draft: string
@@ -12,6 +13,8 @@ interface Props {
 
 export function Composer({ draft, onDraft, sending, onSend, error, failedMessage, onRetry }: Props) {
   const message = draft.trim()
+  // The words are only written into the box, so a misheard airport can be corrected before sending.
+  const voice = useDictation((text) => onDraft([message, text].filter(Boolean).join(' ')))
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
@@ -49,12 +52,21 @@ export function Composer({ draft, onDraft, sending, onSend, error, failedMessage
             onKeyDown={onKeyDown}
             aria-describedby="question-hint"
           />
+          {voice.supported && (
+            <button type="button" onClick={voice.listening ? voice.stop : voice.start} aria-pressed={voice.listening}>
+              {voice.listening ? 'Stop' : 'Speak'}
+            </button>
+          )}
           <button type="submit" className="primary" disabled={!message || sending}>
             {sending ? 'Sending' : 'Send'}
           </button>
         </div>
         <p id="question-hint" className="muted small">
           Enter sends. Shift+Enter adds a line.
+          {voice.supported && ' Some browsers send speech to their own online service.'}
+        </p>
+        <p role="status" className={voice.problem ? 'error-text' : 'muted small'}>
+          {voice.listening ? 'Listening. Check the text before you send it.' : voice.problem}
         </p>
       </form>
     </div>

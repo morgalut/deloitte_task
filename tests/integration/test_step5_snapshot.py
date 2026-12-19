@@ -68,7 +68,34 @@ def test_new_england_ranking(repo, snapshot):
     assert main[0] == "BGR"
     for row in r.table.rows:  # the shown points add up to the score
         assert abs(sum(v for k, v in row.items() if k.startswith("points_")) - row["score"]) < 0.25
-    assert r.status == "partial" and r.sections[2].title == "Expansion feasibility"
+    assert r.status == "partial" and [s.title for s in r.sections[2:]] == [
+        "Project size that extra passenger fees could repay", "Expansion feasibility"]
+    assert r.table.rows[0]["score"] == 61.5 and r.table.rows[0]["rank_range"] == "1"
+
+
+@pytest.mark.parametrize("region,first,count", [("California", "SBP", 24), ("AK", "ANC", 22),
+                                                ("United States", "BGR", 62)])
+def test_other_regions_use_the_same_score(repo, snapshot, region, first, count):
+    r = rank_airports(repo, snapshot_id=snapshot, region=region)
+    assert r.table.rows[0]["airport"] == first and len(r.scope.airports) == count
+    assert len(r.metrics) <= 36  # a wide ranking does not flood the key figures
+    sizes = r.sections[2].table.rows
+    assert [x["airport"] for x in sizes if x["cap"] == "Legal passenger cap"] == (["SNA"] if region != "AK" else [])
+    assert any("not the whole United States" in x for x in r.limitations) == (region == "United States")
+
+
+def test_project_size_matches_an_independent_sql_calculation(repo, snapshot, dsn):
+    import psycopg
+
+    rows = {x["airport"]: x["middle"] for x in rank_airports(repo, snapshot_id=snapshot).sections[2].table.rows}
+    with psycopg.connect(dsn) as c:
+        expected = dict(c.execute("""
+            WITH t AS (SELECT airport_code a, fiscal_year y, value v FROM core.airport_forecast_annual
+                       JOIN analytics.snapshot_ingest USING (ingest_id)
+                       WHERE snapshot_id = %s AND metric = 'enplanements')
+            SELECT t.a, round(sum(greatest(t.v - b.v, 0) * 4.5 / power(1.05::numeric, t.y - 2025)))::bigint
+            FROM t JOIN t b ON b.a = t.a AND b.y = 2025 WHERE t.y BETWEEN 2026 AND 2045 GROUP BY 1""", (snapshot,)))
+    assert all(abs(expected[a] - n) <= 1 for a, n in rows.items())
 
 
 def test_sfo_demand(repo, snapshot):

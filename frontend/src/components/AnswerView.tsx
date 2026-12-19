@@ -1,7 +1,9 @@
 import { lazy, Suspense, useId } from 'react'
+import { useReadAloud } from '../speech'
 import { formatBasis, formatDate, formatMetric, scopeLabels, STATE_LABEL } from '../format'
 import type { Answer, AnswerStatus, Evidence, ResultMetric, ToolRequest } from '../types'
 import { DataTable } from './DataTable'
+import { InvestmentForm } from './InvestmentForm'
 import { SectionList } from './SectionList'
 import { ThresholdForm } from './ThresholdForm'
 
@@ -30,6 +32,7 @@ export function AnswerView({ answer, failed, sending, onAsk }: Props) {
   return (
     <>
       {!failed && <p className="answer-text">{answer.text}</p>}
+      {!failed && <ReadAloud text={answer.text} />}
       {statusNote && <p className="status-note">{statusNote}</p>}
 
       {result && (
@@ -70,6 +73,7 @@ export function AnswerView({ answer, failed, sending, onAsk }: Props) {
               <DataTable table={result.table} labelledBy={tableTitleId} />
             </section>
           )}
+          <InvestmentForm key={`${answer.run_id}-investment`} result={result} sending={sending} onAsk={onAsk} />
           {/* Runs saved before sections existed have none. */}
           <SectionList sections={result.sections ?? []} />
           <TextList title="Assumptions" items={result.assumptions} />
@@ -99,6 +103,16 @@ export function AnswerView({ answer, failed, sending, onAsk }: Props) {
         {answer.snapshot_id && <p>Data snapshot {answer.snapshot_id}</p>}
       </footer>
     </>
+  )
+}
+
+function ReadAloud({ text }: { text: string }) {
+  const { supported, reading, start, stop } = useReadAloud(text)
+  if (!supported) return null
+  return (
+    <button type="button" className="read-aloud" onClick={reading ? stop : start}>
+      {reading ? 'Stop reading' : 'Read aloud'}
+    </button>
   )
 }
 

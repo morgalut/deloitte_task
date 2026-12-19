@@ -7,7 +7,8 @@ The work is split into stages, each with one job:
   1. assess_coverage   which states and sources the snapshot manifest covers (pure, no queries)
   2. screen_airports   eligible airports and their four indicators (business rules)
   3. score             the two rankings and the rank ranges (policy)
-  4. _build_result     tables, notes and evidence for the answer (presentation)
+  4. _project_sizes    what the fees of additional passengers could repay; never part of the score
+  5. _build_result     tables, notes and evidence for the answer (presentation)
 """
 from __future__ import annotations
 
@@ -20,9 +21,11 @@ from airport_intel.application.analytics.statistics import delay_record_coverage
 from airport_intel.application.periods import cell, percent
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, metric, name
-from airport_intel.domain.airport import PRIMARY_AIRPORT_ENPLANEMENTS, REGIONS, Airport
+from airport_intel.domain.airport import ALL_LOADED, PRIMARY_AIRPORT_ENPLANEMENTS, REGIONS, STATE_NAMES, Airport
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Section, Table, ToolResult
-from airport_intel.domain.errors import AnalysisError, PeriodNotCovered
+from airport_intel.domain.contracts import Evidence
+from airport_intel.domain.errors import AnalysisError, InvalidQuery, PeriodNotCovered
+from airport_intel.domain.investment import CASES, VERSION, Investment, Repayable, repayable
 from airport_intel.domain.metrics import count, growth, ratio
 from airport_intel.domain.scoring import SCREEN_V1, SCREEN_V1_REDUCED, Policy, rank
 
@@ -30,35 +33,60 @@ from airport_intel.domain.scoring import SCREEN_V1, SCREEN_V1_REDUCED, Policy, r
 # says too little about the airport, so it gets no four-indicator score.
 MIN_DELAY_COVERAGE = Decimal("0.5")
 FORECAST_YEARS = 5
+# A ranking of several states has dozens of airports; the tables list them all, the key figures only the first.
+KEY_FIGURES = 16
+FEE_LAW = Evidence(
+    id="LAW:49USC40117", source_id="US_CODE", title="49 U.S. Code 40117, Passenger facility charges",
+    source_url="https://www.law.cornell.edu/uscode/text/49/40117", dataset_version="text as published",
+    retrieved_at="2026-12-19", locator="(b)(1) amount; (d) approval; (e)(2) passengers who do not pay")
 
 Values = dict[int, dict[str, Decimal | None]]
 
 
 def rank_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, region: str = "New England",
-                  year: int = 2025) -> ToolResult:
+                  year: int = 2025, investment: Investment | None = None) -> ToolResult:
+    investment = investment or Investment()
+    if problem := investment.problem():
+        raise InvalidQuery(problem)
     region, states = resolve_region(region)
     coverage = assess_coverage(_manifest(repo, snapshot_id), states, year)
     if not coverage.covered_states:
         raise PeriodNotCovered(f"The loaded data has no complete BTS T-100 traffic for {year - 1} and {year} in "
-                               f"any {region} state ({', '.join(states)}), so no {region} ranking can be made.")
-    airports = [a for a in repo.list_airports(region=region) if a.state in coverage.covered_states]
+                               f"any requested state ({', '.join(states)}), so no ranking of "
+                               f"{_airports_of(region)} can be made.")
+    airports = [a for a in repo.list_airports() if a.state in coverage.covered_states]
     if not airports:
         raise PeriodNotCovered(f"No airports with complete traffic coverage are loaded for {region}.")
     coverage = replace(coverage, ontime_complete=_ontime_complete(repo, snapshot_id, airports[0], year))
     screening = screen_airports(repo, snapshot_id, airports, year, use_delays=coverage.ontime_complete)
     if not screening.eligible:
-        raise AnalysisError(f"No {region} airport had {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers in {year}.")
-    return _build_result(repo, snapshot_id, region, year, coverage, screening, score(screening.values))
+        raise AnalysisError(f"None of the {_airports_of(region)} had {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing "
+                            f"passengers in {year}.")
+    return _build_result(repo, snapshot_id, region, year, coverage, screening, score(screening.values),
+                         investment)
 
 
 # 1. Coverage ---------------------------------------------------------------------------------------------
+
+# The whole country is answered with what is loaded, and the answer says that this is not the whole country.
+EVERYWHERE = {ALL_LOADED, "all", "all states", "everywhere", "us", "usa", "u.s.", "united states", "the united states"}
+
 
 def resolve_region(region: str) -> tuple[str, tuple[str, ...]]:
     key = region.strip().lower()
     for known, states in REGIONS.items():
         if known.lower() == key:
             return known, states
-    raise AnalysisError(f"Rankings are available for: {', '.join(REGIONS)}.")
+    if key in EVERYWHERE:
+        return ALL_LOADED, tuple(STATE_NAMES)
+    for code, label in STATE_NAMES.items():
+        if key in (code.lower(), label.lower()):
+            return label, (code,)
+    raise AnalysisError(f"Rankings are available for {', '.join([*REGIONS, *STATE_NAMES.values()])} or {ALL_LOADED}.")
+
+
+def _airports_of(region: str) -> str:
+    return "airports in the loaded states" if region == ALL_LOADED else f"{region} airports"
 
 
 @dataclass(frozen=True)
@@ -176,14 +204,75 @@ def score(values: Values) -> Ranking:
     return Ranking(rank(SCREEN_V1, values), rank(SCREEN_V1_REDUCED, values), _rank_range(SCREEN_V1, values))
 
 
-# 4. Presentation -----------------------------------------------------------------------------------------
+# 4. Project size ------------------------------------------------------------------------------------------
+
+def _project_sizes(repo: AnalyticsRepository, snapshot_id: UUID, eligible: list[Airport], year: int,
+                   inputs: Investment) -> dict[int, Repayable | None]:
+    years = list(range(year, year + inputs.years + 1))
+    by_code: dict[str, dict[int, int]] = {}
+    for (code, fy), n in repo.official_enplanements(snapshot_id, [a.code for a in eligible], years).items():
+        by_code.setdefault(code, {})[fy] = n
+    return {a.airport_id: repayable(by_code.get(a.code, {}), year, inputs) for a in eligible}
+
+
+def _capped(repo: AnalyticsRepository, a: Airport, year: int) -> bool:
+    """A verified legal passenger cap is in force after the base year, so the forecast growth may not be allowed."""
+    return any(f.metric_id == "annual_passenger_cap" and (f.valid_to is None or f.valid_to.year > year)
+               for f in repo.verified_facts(a.code))
+
+
+def _project_section(repo: AnalyticsRepository, eligible: list[Airport], sizes: dict[int, Repayable | None],
+                     year: int, inputs: Investment) -> Section:
+    def row(a: Airport) -> dict:
+        r = sizes[a.airport_id]
+        return {"airport": a.code, "name": a.name, "extra": round(r.extra_passengers) if r else None,
+                **{case: round(r.amounts[case]) if r else None for case in CASES},
+                "per_passenger": round(float(r.per_passenger), 2) if r and r.per_passenger is not None else None,
+                "cap": "Legal passenger cap" if _capped(repo, a, year) else "None verified"}
+
+    rows = sorted(map(row, eligible), key=lambda r: (r["middle"] is None, -(r["middle"] or 0), r["airport"]))
+    return Section(
+        title="Project size that extra passenger fees could repay",
+        note=f"A scenario, not profit, and not part of the score. Fees of ${inputs.fee_usd:.2f} from passengers added "
+             f"after {year} under the FAA forecast, over {inputs.years} years at {inputs.interest_percent:g}% "
+             f"interest. The middle case uses {inputs.growth_percent:g}% of the forecast growth; low and high use "
+             "half and one and a half times that. Larger airports lead because they have more passengers; the "
+             "amount per current passenger removes size.",
+        table=Table(rows=rows, columns=[
+            Column(key="airport", label="Airport", kind="text"), Column(key="name", label="Name", kind="text"),
+            Column(key="extra", label=f"Extra passengers in {year + inputs.years}", kind="count"),
+            Column(key="low", label="Low case, US$", kind="count"),
+            Column(key="middle", label="Middle case, US$", kind="count"),
+            Column(key="high", label="High case, US$", kind="count"),
+            Column(key="per_passenger", label="Middle case per current passenger, US$", kind="number"),
+            Column(key="cap", label="Legal limit on growth", kind="text")]))
+
+
+def _usd(v: Decimal) -> str:
+    if v >= 1_000_000_000:
+        return f"${v / 1_000_000_000:.1f} billion"
+    if v >= 100_000:
+        return f"${v / 1_000_000:.1f} million"
+    return "less than $0.1 million" if v else "$0"
+
+
+def _project_summary(top: list[Airport], sizes: dict[int, Repayable | None], inputs: Investment) -> str:
+    known = [f"{_usd(r.amounts['middle'])} at {a.code}" for a in top if (r := sizes[a.airport_id])]
+    if not known:
+        return ""
+    return (f" If the passengers the FAA expects to be added each paid a ${inputs.fee_usd:.2f} airport fee, "
+            f"{inputs.years} years of those fees could repay a project of about {', '.join(known)}. This is a "
+            "scenario, not profit.")
+
+
+# 5. Presentation -----------------------------------------------------------------------------------------
 
 def _coverage_notes(region: str, year: int, coverage: Coverage, screening: Screening) -> list[str]:
     notes = []
     if coverage.missing:
         which = "that state" if len(coverage.missing) == 1 else "those states"
         notes.append(f"Incomplete regional coverage: BTS T-100 traffic is not loaded for {coverage.gap_text()}. "
-                     f"Airports in {which} are not in this ranking, so it covers only part of {region}.")
+                     f"Airports in {which} are not in this ranking, so it covers only part of the region.")
     if not coverage.ontime_complete:
         notes.append(f"BTS On-Time data does not cover all of {year}, so no airport has a delay indicator "
                      "and none gets a four-indicator score.")
@@ -194,8 +283,9 @@ def _coverage_notes(region: str, year: int, coverage: Coverage, screening: Scree
     return notes
 
 
-def _parameters(year: int, coverage: Coverage, screening: Screening) -> dict:
-    out: dict = {"policy": SCREEN_V1.version, "min_passengers": PRIMARY_AIRPORT_ENPLANEMENTS}
+def _parameters(region: str, coverage: Coverage, screening: Screening, year: int, inputs: Investment) -> dict:
+    out: dict = {"region": region, **inputs.model_dump(), "project_size_method": VERSION,
+                 "policy": SCREEN_V1.version, "min_passengers": PRIMARY_AIRPORT_ENPLANEMENTS}
     if coverage.missing:
         out["missing_states"] = ", ".join(coverage.missing)
         out["missing_state_years"] = coverage.gap_text()
@@ -217,7 +307,7 @@ def _evidence(repo: AnalyticsRepository, snapshot_id: UUID, year: int, coverage:
 
 
 def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, year: int, coverage: Coverage,
-                  screening: Screening, ranking: Ranking) -> ToolResult:
+                  screening: Screening, ranking: Ranking, investment: Investment) -> ToolResult:
     eligible, values = screening.eligible, screening.values
     full, reduced = ranking.full, ranking.reduced
     by_id = {a.airport_id: a for a in eligible}
@@ -238,21 +328,32 @@ def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, yea
     top = [by_id[aid] for aid, _ in full[:3]]
     metrics = [metric(count("airports_screened", len(eligible), "airports"), "Airports screened")]
     metrics += [metric(count("screen_score", s, "points"), f"Screening score, {by_id[aid].code}",
-                       f"screen_score_{by_id[aid].code}") for aid, s in full]
+                       f"screen_score_{by_id[aid].code}") for aid, s in full[:KEY_FIGURES]]
     metrics += [metric(count("screen_score_reduced", s, "points"), f"Two-indicator score, {by_id[aid].code}",
-                       f"screen_score_reduced_{by_id[aid].code}") for aid, s in reduced]
+                       f"screen_score_reduced_{by_id[aid].code}") for aid, s in reduced[:KEY_FIGURES]]
+    sizes = _project_sizes(repo, snapshot_id, eligible, year, investment)
+    for a in top:
+        if r := sizes[a.airport_id]:
+            m = count("fee_funded_project", round(r.amounts["middle"]), "US dollars",
+                      caveats=["Scenario: fees of forecast extra passengers only, not profit."])
+            metrics.append(metric(m.model_copy(update={"state": "scenario"}),
+                                  f"Project size fees could repay, {a.code}",
+                                  f"fee_funded_project_{a.code}"))
 
     summary = _summary(region, year, len(eligible), full, reduced, by_id, top)
+    summary += _project_summary(top, sizes, investment)
     if coverage.missing:
         summary = (f"Coverage is incomplete: no BTS T-100 traffic is loaded for {coverage.gap_text()}, so only "
                    f"{', '.join(coverage.covered_states)} airports are ranked. " + summary)
 
+    what = _airports_of(region)
     return ToolResult(
-        tool="rank", status="partial", title=f"{region} airports: pressure screening, {year}",
+        tool="rank", status="partial", title=f"{what[0].upper()}{what[1:]}: pressure screening, {year}",
         summary=summary,
         scope=ScopeView(airports=[a.code for a in eligible], start=date(year, 1, 1),
                         end_exclusive=date(year + 1, 1, 1), direction="outbound",
-                        service="Scheduled passenger service", parameters=_parameters(year, coverage, screening)),
+                        service="Scheduled passenger service", 
+                        parameters=_parameters(region, coverage, screening, year, investment)),
         metrics=metrics,
         table=_table(main_rows, SCREEN_V1, with_range=True),
         chart=ChartSpec(type="bar", title="Screening score (0 to 100)", x="airport", y=["score"], kind="number"),
@@ -267,6 +368,7 @@ def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, yea
                         Column(key="name", label="Name", kind="text"),
                         Column(key="passengers", label=f"Departing passengers {year}", kind="count"),
                         Column(key="reason", label="Reason", kind="text")])),
+            _project_section(repo, eligible, sizes, year, investment),
             Section(title="Expansion feasibility",
                     note="Insufficient data for every airport. Judging whether a terminal expansion would add "
                          "useful capacity needs peak-hour terminal capacity, gate and runway limits, approved "
@@ -288,14 +390,23 @@ def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, yea
             "instead.",
             f"The FAA forecast uses fiscal years (October to September), {year} to {year + FORECAST_YEARS}.",
             "Rank range: best and worst rank when each indicator in turn gets double weight.",
+            f"Project size: the fee, {investment.years} years, the interest rate and the share of growth are "
+            "assumptions you can change. All extra passengers are taken to depend on the project.",
         ],
         limitations=[
             *_coverage_notes(region, year, coverage, screening),
             "A high score is a reason to investigate, not a finding that expansion is needed or profitable.",
             "No source here measures terminal capacity, so terminal congestion cannot be confirmed.",
             "Growth of a small airport can reflect a single new route.",
+            "The fee-funded project size is an upper estimate. By law the fee needs federal approval, may only pay "
+            "for approved projects, and is not charged to everyone: free award tickets, more than two boardings on "
+            "a one-way trip and small aircraft in Alaska are exempt. Fees may already be committed to older projects.",
+            "Construction cost, rent, parking and shop income are not in the loaded sources, so profit cannot be "
+            "calculated.",
+            *([f"This ranking covers only the loaded states ({', '.join(coverage.states)}), not the whole United "
+               "States."] if region == ALL_LOADED else []),
         ],
-        evidence=_evidence(repo, snapshot_id, year, coverage))
+        evidence=[*_evidence(repo, snapshot_id, year, coverage), FEE_LAW])
 
 
 def _yearly(repo, snapshot_id, ids, start, end) -> dict[int, dict[str, int]]:
@@ -353,7 +464,7 @@ def _table(rows: list[dict], policy: Policy, with_range: bool = False) -> Table:
 
 
 def _summary(region, year, screened, full, reduced, by_id, top) -> str:
-    text = (f"Of {screened} {region} airports with at least {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers "
+    text = (f"Of {screened} {_airports_of(region)} with at least {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers "
             f"in {year}, {len(full)} had all four screening indicators.")
     if top:
         lead = ", ".join(f"{name(a)} ({s:.1f})" for a, s in zip(top, [s for _, s in full[:3]], strict=False))
@@ -361,6 +472,7 @@ def _summary(region, year, screened, full, reduced, by_id, top) -> str:
     outside = [aid for aid, _ in reduced[:3] if aid not in dict(full)]
     if outside:
         text += (" On growth and seats filled alone, " + ", ".join(name(by_id[aid]) for aid in outside)
-                 + " also ranks among the top three, but lacks delay data for the full score.")
+                 + (" also ranks among the top three, but lacks" if len(outside) == 1 else
+                    " also rank among the top three, but lack") + " delay data for the full score.")
     return text + (" These scores flag pressure, not proven need: without terminal capacity data no airport can "
                    "be confirmed as an expansion candidate.")

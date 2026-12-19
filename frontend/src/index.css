@@ -363,6 +363,25 @@ section[aria-labelledby='empty-title'] h3 {
   font-variant-numeric: tabular-nums;
 }
 
+.assumptions > div {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-top: 0.5rem;
+}
+
+.assumptions input {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.assumptions label {
+  margin-bottom: 0;
+}
+
+.read-aloud {
+  margin-top: 0.5rem;
+}
+
 .threshold input[aria-invalid='true'] {
   border-color: var(--error);
 }

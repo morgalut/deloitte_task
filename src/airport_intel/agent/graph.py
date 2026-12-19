@@ -34,7 +34,8 @@ OFFLINE = ("The AI service is unavailable right now, so a typed question cannot 
 NOT_UNDERSTOOD = ("This question could not be turned into an analysis. Please rephrase it, or use one of the "
                   "example questions.")
 UNSUPPORTED = ("This question is outside what the available data can answer. You can ask for the "
-               "long-haul share of an airport, a comparison of airports, a ranking of New England airports, "
+               "long-haul share of an airport, a comparison of airports, a ranking of the airports of New England, "
+               "California, Alaska or all loaded states, "
                "the passenger demand at an airport, a passenger forecast for San Francisco (SFO), or a table of "
                "traffic, routes or delays by airport, state, month or destination.")
 NO_DATA = "No data is loaded yet, so no question can be answered."
@@ -98,6 +99,10 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
     if not 1 <= plan.threshold_miles <= MAX_THRESHOLD:
         return _ask(state, plan, f"Please give a distance between 1 and {MAX_THRESHOLD:,} miles.")
 
+    if plan.intent == "rank" and plan.investment and (problem := plan.investment.problem()):
+        # The wrong value is not kept, so the next answer starts from the defaults.
+        return _ask(state, plan.model_copy(update={"investment": None}), problem)
+
     known, codes = runtime.context.repo.list_airports() if plan.airports else [], []
     for name in plan.airports:
         found = resolve_airport(name, known)
@@ -131,6 +136,9 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
     if plan.region and plan.intent not in ("rank", "query"):
         notes.append(f"This analysis covers the named airports only; the region '{plan.region}' was not used.")
         plan = plan.model_copy(update={"region": None})
+    if plan.investment and plan.intent != "rank":
+        notes.append("The fee and interest assumptions apply only to rankings, so they were not used.")
+        plan = plan.model_copy(update={"investment": None})
     if plan.intent == "rank":
         plan = plan.model_copy(update={"region": plan.region or DEFAULT_REGION, "airports": []})
         if codes:

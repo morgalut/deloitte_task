@@ -4,6 +4,7 @@ import json
 import re
 
 from airport_intel.agent.plan import DEFAULT_REGION, DEFAULT_THRESHOLD, DEFAULT_YEAR, MAX_AIRPORTS
+from airport_intel.domain.airport import ALL_LOADED
 from airport_intel.domain.answer import Table, ToolResult
 
 PLANNER = f"""You turn one question about US airports into a plan for an analytics program.
@@ -14,7 +15,8 @@ Intents:
 - compare: traffic, seat occupancy, delays or cancellations of 2 to {MAX_AIRPORTS} named airports, side by
   side.
 - rank: one overall score for the airports of a region, as candidates for investment or expansion, or by general
-  pressure. Not for a list ordered by one named figure: that is a query.
+  pressure; also how profitable a renovation could be, its payback, or the project size that airport fees of
+  extra passengers could repay. Not for a list ordered by one named figure: that is a query.
 - demand: passenger demand, trend, seasonality, capacity or unmet demand at ONE airport, and its causes.
 - forecast: future monthly passenger numbers at ONE airport; horizon_months 1 to 12, 12 unless stated.
 - query: a table of reported figures, by airport, state, month or destination, that no intent above covers: the
@@ -28,11 +30,14 @@ Intents:
 
 Fields:
 - airports: copy the codes or names the user used, one entry per airport. Do not invent a code.
-- region: for rank, {DEFAULT_REGION} unless stated. For query, a region or one state if the user names it; empty
+- region: for rank, {DEFAULT_REGION} unless stated; one state such as California, or "{ALL_LOADED}" for all airports
+  or the whole country. For query, a region or one state if the user names it; empty
   when airports are named or nothing is named. Empty for every other intent.
 - query: subject traffic (passengers, seats, departures, seat_occupancy), routes (the same per destination or
   destination_country) or delays (flights, cancellation_rate, delay_rate, average_delay). sort_by, descending and
   limit follow the user's words: "fewest" is descending false, "top 5" is limit 5; leave them out otherwise.
+- investment: only for rank, and only when the user states an assumption: fee_usd per passenger, years of
+  repayment, interest_percent, growth_percent (share of the FAA growth that happens). Leave it out otherwise.
 - year: {DEFAULT_YEAR} unless stated. start_month and end_month: 1 and 12 unless months are stated, so
   "January" is 1 and 1.
 - threshold_miles: {DEFAULT_THRESHOLD} unless stated.

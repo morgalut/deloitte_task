@@ -19,6 +19,7 @@ from airport_intel.agent.plan import (
 from airport_intel.application.query import QueryChoice
 from airport_intel.bootstrap import Services
 from airport_intel.domain.contracts import Contract
+from airport_intel.domain.investment import Investment
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\x00]*$")]
 Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80, pattern=r"^[^\x00]*$")]
@@ -43,6 +44,7 @@ class CompareArgs(Contract):
 class RankArgs(Contract):
     region: Annotated[str, StringConstraints(max_length=60)] = DEFAULT_REGION
     year: Year = DEFAULT_YEAR
+    investment: Investment | None = None
 
 
 class DemandArgs(Contract):

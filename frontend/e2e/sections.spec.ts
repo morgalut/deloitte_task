@@ -87,3 +87,54 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   })
 }
+
+test('other fee assumptions rerun the ranking for the same region and year', async ({ page }) => {
+  const backend = new FakeBackend()
+  backend.finish = (runId, request) => {
+    const tool = request.tool_request
+    const chosen = (tool?.tool === 'rank' && tool.args.investment) || {
+      fee_usd: 4.5, years: 20, interest_percent: 5, growth_percent: 100,
+    }
+    const result = rankResult()
+    result.scope.parameters = { region: 'California', ...chosen }
+    return run(runId, request.message, { answer: answer(runId, { text: `Fee ${chosen.fee_usd}.`, result }) })
+  }
+  await backend.install(page)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await page.getByLabel('Your question').fill(RANK_QUESTION)
+  await page.keyboard.press('Enter')
+
+  const form = page.getByRole('form', { name: 'Project size assumptions' })
+  const fee = form.getByLabel('Fee per passenger, US$')
+  await expect(fee).toHaveValue('4.5')
+  await form.getByRole('button', { name: 'Recalculate' }).click()
+  await expect(form.getByRole('alert')).toHaveText('This answer already uses these values.')
+  await fee.fill('9')
+  await fee.press('Enter')
+  await expect(form.getByRole('alert')).toHaveText('Fee per passenger, US$: enter a number from 0.01 to 4.5.')
+  await expect(fee).toHaveAttribute('aria-invalid', 'true')
+  await fee.fill('3')
+  await form.getByLabel('Years to repay').fill('12.5')
+  await fee.press('Enter')
+  await expect(form.getByRole('alert')).toContainText('enter a whole number from 5 to 30')
+  expect(backend.requests).toHaveLength(1)
+
+  await form.getByLabel('Years to repay').fill('15')
+  await form.getByRole('button', { name: 'Recalculate' }).click()
+  await expect(page.locator('.answer-text').last()).toHaveText('Fee 3.')
+  expect(backend.requests[1].tool_request).toEqual({
+    tool: 'rank',
+    args: {
+      region: 'California',
+      year: 2025,
+      investment: { fee_usd: 3, years: 15, interest_percent: 5, growth_percent: 100 },
+    },
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('a ranking saved before the fee calculation has no assumptions form', async ({ page }) => {
+  await askRanking(page)
+  await expect(page.getByRole('form', { name: 'Project size assumptions' })).toHaveCount(0)
+})

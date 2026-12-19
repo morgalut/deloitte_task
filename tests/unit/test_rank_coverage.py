@@ -20,6 +20,8 @@ def _year(key: str, y: int) -> dict:
 
 
 class FakeRepo:
+    facts: dict = {}
+
     def __init__(self, t100_states, ontime=True, taf_years=(2025, 2030)):
         parts = [_year(s, y) for s in t100_states for y in (2024, 2025)]
         self.ontime = ontime
@@ -51,6 +53,9 @@ class FakeRepo:
 
     def official_enplanements(self, snapshot_id, codes, years):
         return {(c, fy): 100_000 * (fy - 2020) for c in codes for fy in years if fy in self.taf_years}
+
+    def verified_facts(self, code):
+        return self.facts.get(code, [])
 
     def evidence(self, snapshot_id, source_id, state, start, end):
         return []
