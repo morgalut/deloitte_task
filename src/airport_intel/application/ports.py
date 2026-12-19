@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -11,6 +11,9 @@ from pydantic import BaseModel
 from airport_intel.domain.airport import Airport
 from airport_intel.domain.contracts import Evidence, FactRecord
 from airport_intel.domain.metrics import DelayTotals, Movement
+
+if TYPE_CHECKING:
+    from airport_intel.application.query import QuerySpec
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,9 @@ class AnalyticsRepository(Protocol):
     # Keys: the forecast.run columns, plus points {model_id: [{month, value, lower, upper}]} and
     # backtest {model_id: metrics}. Only status 'published'; None when nothing is published.
     def latest_forecast(self, snapshot_id: UUID, airport_code: str, measure: str) -> dict | None: ...
+    # One dict per row, keyed by dimension and spec.columns, in the spec's order with missing values last.
+    # At most limit + 1 rows: the extra one means rows were cut off. Months are dates, counts int, rest float.
+    def run_query(self, snapshot_id: UUID, spec: QuerySpec) -> list[dict[str, Any]]: ...
 
 
 @dataclass(frozen=True)

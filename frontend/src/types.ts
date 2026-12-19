@@ -64,7 +64,7 @@ export interface Evidence {
 }
 
 export interface ToolResult {
-  tool: 'long_haul' | 'compare' | 'rank' | 'demand' | 'forecast'
+  tool: 'long_haul' | 'compare' | 'rank' | 'demand' | 'forecast' | 'query'
   status: 'ok' | 'partial' | 'insufficient_data'
   title: string
   summary: string

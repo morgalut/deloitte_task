@@ -192,6 +192,9 @@ def build_services(settings: Settings) -> Services:
     # Analytics reads use the airport_reader role (SELECT only, migration 0004); read-only stays on as well.
     reader = create_engine(settings.database_readonly_url, pool_pre_ping=True, pool_timeout=10, connect_args={
         **connect, "options": connect["options"] + " -c default_transaction_read_only=on"})
+    # Structured queries use airport_query, which can read three views and nothing else (migration 0007).
+    query = create_engine(settings.database_query_url, pool_pre_ping=True, pool_timeout=10, connect_args={
+        **connect, "options": "-c statement_timeout=3000 -c default_transaction_read_only=on"})
     llms = []
     if settings.gemini_api_key:
         models = dict.fromkeys(m for m in (settings.gemini_model, settings.gemini_fallback_model) if m)
@@ -205,4 +208,4 @@ def build_services(settings: Settings) -> Services:
     limits = Limits(call_seconds=settings.gemini_call_seconds,
                     fallback_call_seconds=settings.gemini_fallback_call_seconds,
                     run_seconds=settings.gemini_run_seconds)
-    return Services(RunStore(engine), PostgresAnalyticsRepository(reader), llms, limits, langfuse)
+    return Services(RunStore(engine), PostgresAnalyticsRepository(reader, query), llms, limits, langfuse)

@@ -9,6 +9,10 @@ from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.domain.airport import Airport
 from airport_intel.domain.errors import AnalysisError, PeriodNotCovered
 
+# Written out because strftime's month names follow the process locale.
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+
 
 def check_months(repo: AnalyticsRepository, snapshot_id: UUID, source: str, airport: Airport, start: date,
                  end: date) -> None:
@@ -54,8 +58,13 @@ def period_label(start: date, end_exclusive: date) -> str:
     if start.month == 1 and last.month == 12:
         first, final = str(start.year), str(last.year)
     else:
-        first, final = f"{start:%B %Y}", f"{last:%B %Y}"
+        first, final = (f"{MONTHS[d.month - 1]} {d.year}" for d in (start, last))
     return first if first == final else f"{first} to {final}"
+
+
+def month_label(d: date) -> str:
+    """'Jan 2025', as every table shows months. For display only: these strings do not sort by date."""
+    return f"{MONTHS[d.month - 1][:3]} {d.year}"
 
 
 def cell(value: Decimal | None) -> float | None:

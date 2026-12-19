@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://airport:airport_dev@127.0.0.1:5440/airport"
     database_readonly_url: str = "postgresql+psycopg://airport_reader:airport_reader_dev@127.0.0.1:5440/airport"
+    database_query_url: str = "postgresql+psycopg://airport_query:airport_query_dev@127.0.0.1:5440/airport"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str | None = "gemini-3.5-flash"  # used when the main model fails

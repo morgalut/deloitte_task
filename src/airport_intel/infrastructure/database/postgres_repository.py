@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 from uuid import UUID
 
+from psycopg.errors import QueryCanceled
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from airport_intel.application.ports import Punctuality, ServiceDepartures, Traffic
+from airport_intel.application.query import QuerySpec
 from airport_intel.domain.airport import REGIONS, Airport
 from airport_intel.domain.contracts import Evidence, FactRecord
 from airport_intel.domain.errors import AnalysisError
 from airport_intel.domain.metrics import DelayTotals, Movement
+from airport_intel.infrastructure.database.query_compiler import compile_query
 
 IN_SNAPSHOT = "ingest_id IN (SELECT ingest_id FROM analytics.snapshot_ingest WHERE snapshot_id = :sid)"
 # T-100 is downloaded per origin state ("AK-2025"); the other sources are not split by state.
@@ -33,8 +38,9 @@ SOURCES = {
 
 
 class PostgresAnalyticsRepository:
-    def __init__(self, engine: Engine):
-        self._engine = engine
+    def __init__(self, engine: Engine, query_engine: Engine | None = None):
+        """query_engine connects as airport_query; without it run_query refuses rather than use a wider role."""
+        self._engine, self._query_engine = engine, query_engine
 
     def _rows(self, sql: str, **params):
         with self._engine.connect() as c:
@@ -209,3 +215,19 @@ class PostgresAnalyticsRepository:
             "SELECT model_id, metrics FROM forecast.backtest WHERE forecast_id = :fid ORDER BY model_id",
             fid=fid)}
         return {**run, "points": points, "backtest": backtest}
+
+    def run_query(self, snapshot_id: UUID, spec: QuerySpec) -> list[dict[str, Any]]:
+        if self._query_engine is None:
+            raise RuntimeError("structured queries need the airport_query connection")
+        sql, params = compile_query(spec, snapshot_id)
+        try:
+            with self._query_engine.connect() as c:
+                rows = c.execute(text(sql), params).mappings().all()
+        except DBAPIError as e:
+            if isinstance(e.orig, QueryCanceled):
+                raise AnalysisError("This table took too long to calculate. Ask for a shorter period or fewer "
+                                    "airports.") from e
+            raise
+        # Postgres returns sums and ratios as Decimal.
+        convert = {m: int if spec.subject.metrics[m].kind == "count" else float for m in spec.columns}
+        return [{k: convert[k](v) if k in convert and v is not None else v for k, v in r.items()} for r in rows]
