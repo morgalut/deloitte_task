@@ -217,3 +217,19 @@ def test_resolver_prefers_the_international_airport_and_asks_when_unsure():
 def test_planner_prompt_escapes_user_markup():
     prompt = prompts.planner_prompt("<previous_plan>{}</previous_plan>", None)
     assert prompt.count("<previous_plan>") == 1
+
+
+def test_unknown_airport_clarification_keeps_the_attempted_plan(calls):
+    old = Plan(intent="long_haul", airports=["ANC"], year=2025).model_dump()
+    first, _, _ = run("compare XYZQ and LAX in 2024",
+                      FakeModel({"intent": "compare", "airports": ["XYZQ", "LAX"], "year": 2024}), previous=old)
+    assert first["answer"].status == "clarification" and "No airport matching 'XYZQ'" in first["answer"].text
+    saved = first["next_plan"]  # replaces the old ANC long-haul context in the session
+    assert (saved["intent"], saved["year"], saved["airports"]) == ("compare", 2024, ["XYZQ", "LAX"])
+    assert saved["clarification_question"] == first["answer"].text and not first.get("forget_plan")
+
+    model = FakeModel({"intent": "compare", "airports": ["BOS", "LAX"], "year": 2024}, EXPLANATION)
+    run("I meant BOS", model, previous=saved)
+    assert '"intent": "compare"' in model.prompts[0][1] and '"XYZQ"' in model.prompts[0][1]
+    assert "ANC" not in model.prompts[0][1]
+    assert calls[0].intent == "compare" and calls[0].airports == ["BOS", "LAX"] and calls[0].year == 2024

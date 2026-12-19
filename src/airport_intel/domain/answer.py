@@ -52,7 +52,7 @@ class ScopeView(Contract):
 
 
 class ToolResult(Contract):
-    tool: Literal["long_haul", "compare", "rank", "demand"]
+    tool: Literal["long_haul", "compare", "rank", "demand", "forecast"]
     status: Literal["ok", "partial", "insufficient_data"]
     title: str
     summary: str  # deterministic sentence(s), always safe to show without the model

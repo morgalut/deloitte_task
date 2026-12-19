@@ -1,6 +1,7 @@
 """Model calls of one run: hard limits, one fallback model, one event pair per attempt."""
 from __future__ import annotations
 
+import contextvars
 import logging
 import time
 from collections.abc import Callable, Sequence
@@ -74,7 +75,8 @@ class BoundedLLM:
         log.info("llm call started   %s limit=%.1fs prompt_chars=%d", label, seconds, len(system) + len(prompt))
         # The provider stops its own request after timeout_s; this wait is only a backstop, and
         # cancel() only drops a call still queued in the pool.
-        call = _CALLS.submit(model_call)
+        # In a copy of this thread's context, so the call's trace span nests under the run's span.
+        call = _CALLS.submit(contextvars.copy_context().run, model_call)
         try:
             reply = call.result(seconds + 0.5)
         except Exception as e:
@@ -95,7 +97,9 @@ class BoundedLLM:
     def _finish(self, event: str, status: str, provider: LLMProvider, stage: str, started: float,
                 estimate: int, usage, **extra) -> None:
         self._tokens += (estimate if usage.input_tokens is None else usage.input_tokens)
-        self._tokens += usage.output_tokens or 0
+        # Unknown output (None) is not zero: count the whole allowance; the event still reports None.
+        self._tokens += (self._limits.output_tokens if usage.output_tokens is None
+                         else usage.output_tokens)
         self._emit(event, stage, status, duration_ms=round((time.monotonic() - started) * 1000),
                    payload={"model": provider.model, "input_tokens": usage.input_tokens,
                             "output_tokens": usage.output_tokens, **extra})

@@ -101,8 +101,9 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
     for name in plan.airports:
         found = resolve_airport(name, known)
         if not found:
-            return _answer(state, "clarification", f"No airport matching '{name}' is in the loaded data. "
-                                                   "Please check the name or use its three-letter code.")
+            # Kept like the other gaps, so "I meant SNA" keeps this question's intent and period.
+            return _ask(state, plan, f"No airport matching '{name}' is in the loaded data. "
+                                     "Please check the name or use its three-letter code.")
         if len(found) > 1:
             listed = "; ".join(f"{a.code} ({a.name}, {a.state})" for a in found[:5])
             return _ask(state, plan, f"'{name}' matches more than one airport: {listed}. "
@@ -116,7 +117,7 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
     if plan.intent == "compare" and len(codes) < 2:
         return _ask(state, plan, f"Which airport should {codes[0]} be compared with?" if codes
                     else "Which airports should be compared?")
-    if plan.intent in ("long_haul", "demand") and len(codes) != 1:
+    if plan.intent in ("long_haul", "demand", "forecast") and len(codes) != 1:
         return _ask(state, plan, "This analysis covers one airport at a time. Which one do you mean?" if codes
                     else "Which airport do you mean?")
     notes = assumed_aliases(state["question"], codes)

@@ -44,6 +44,10 @@ def analyze_demand(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_code
     official = repo.official_enplanements(snapshot_id, [a.code], [fy, fy + FORECAST_YEARS])
     f0, f5 = official.get((a.code, fy)), official.get((a.code, fy + FORECAST_YEARS))
     yearly = ((Decimal(f5) / Decimal(f0)) ** (Decimal(1) / FORECAST_YEARS) - 1) if f0 and f5 else None
+    forecast = count("faa_forecast_growth", yearly, "fraction per year",
+                     caveats=[f"FAA forecast of enplanements, fiscal {fy} to {fy + FORECAST_YEARS}."])
+    if yearly is not None:  # an official forecast, not an observed value
+        forecast = forecast.model_copy(update={"state": "forecast"})
     latent = count("latent_demand", None, "passengers", caveats=[
         "Not identifiable from public traffic data: trips that were never booked or scheduled leave no record."])
 
@@ -54,9 +58,7 @@ def analyze_demand(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_code
         metric(count("us_performed", flown, "departures"), "Passenger departures flown (US airlines)"),
         metric(cancels, "Departures cancelled (delay records)"),
         metric(occupancy, "Seats filled on departing passenger flights"),
-        metric(count("faa_forecast_growth", yearly, "fraction per year",
-                     caveats=[f"FAA forecast of enplanements, fiscal {fy} to {fy + FORECAST_YEARS}."]),
-               "FAA forecast passenger growth per year"),
+        metric(forecast, "FAA forecast passenger growth per year"),
         metric(latent, "Unmet (latent) demand"),
     ]
     if peak and peak.seats:

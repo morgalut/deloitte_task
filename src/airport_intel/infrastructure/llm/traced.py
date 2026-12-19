@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, SecretStr
 
 from airport_intel.application.ports import LLMError, LLMProvider, LLMReply
+from airport_intel.infrastructure.observability.langfuse_run import current_run
 
 log = logging.getLogger(__name__)
 
@@ -51,9 +52,13 @@ class TracedProvider:
 
     def _start(self, name: str, system: str, prompt: str, max_output_tokens: int, timeout_s: float):
         try:
+            # Inside a run this becomes a child of its "question" span (the current span, also in the
+            # model-call thread), tagged with stage, attempt and retry/fallback.
+            run = current_run.get()
             return self._langfuse.start_observation(
                 name=name, as_type="generation", model=self.model,
                 input={"system": system, "prompt": prompt},
+                metadata=run.generation_metadata(self.model) if run is not None else None,
                 model_parameters={"max_output_tokens": max_output_tokens, "timeout_s": round(timeout_s, 2)})
         except Exception:
             log.warning("langfuse: could not start a generation for %s", name, exc_info=True)
@@ -70,5 +75,7 @@ class TracedProvider:
 
 
 def _usage(input_tokens: int | None, output_tokens: int | None) -> dict[str, int] | None:
+    """Only reported counts: an unknown count is left out, never sent as 0. Thinking tokens are already
+    part of `output` (the Gemini adapter adds them), so they are not sent again."""
     usage = {k: v for k, v in (("input", input_tokens), ("output", output_tokens)) if v is not None}
     return usage or None

@@ -31,6 +31,8 @@ export function formatValue(value: Cell | undefined, kind: Column['kind']): stri
 export function formatMetric(m: ResultMetric): string {
   if (m.value === null) return NOT_AVAILABLE
   if (m.unit === 'fraction') return formatValue(m.value, 'percent')
+  // A rate such as 'fraction per year' reads as '3.7% per year'.
+  if (m.unit.startsWith('fraction ')) return `${formatValue(m.value, 'percent')} ${m.unit.slice(9).replaceAll('_', ' ')}`
   return `${formatValue(m.value, 'number')} ${m.unit.replaceAll('_', ' ')}`.trim()
 }
 

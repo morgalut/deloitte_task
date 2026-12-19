@@ -301,3 +301,26 @@ export function rankResult(): ToolResult {
     ],
   }
 }
+
+/** A demand result whose FAA growth is a forecast rate in "fraction per year". */
+export function forecastResult(): ToolResult {
+  return {
+    ...longHaulResult(),
+    tool: 'demand',
+    title: 'Demand and service shortfall at SFO',
+    summary: 'Test demand.',
+    metrics: [
+      {
+        metric_id: 'faa_forecast_growth',
+        label: 'FAA forecast passenger growth per year',
+        value: '0.0371',
+        unit: 'fraction per year',
+        numerator: null,
+        denominator: null,
+        state: 'forecast',
+        evidence_ids: [],
+        caveats: ['FAA forecast of enplanements, fiscal 2025 to 2030.'],
+      },
+    ],
+  }
+}

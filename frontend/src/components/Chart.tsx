@@ -81,7 +81,11 @@ interface Props {
 export default function Chart({ spec, table, tableTitleId }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const rows = spec.type === 'bar' ? table.rows.slice(0, MAX_BARS) : table.rows
-  const missing = rows.filter((row) => spec.y.some((key) => toNumber(row[key]) === null)).length
+  // A line chart may split one series into parts (actual, then forecast): a row is missing only if no line has it.
+  const absent = (row: Table['rows'][number]) => (key: string) => toNumber(row[key]) === null
+  const missing = rows.filter((row) =>
+    spec.type === 'line' ? spec.y.every(absent(row)) : spec.y.some(absent(row)),
+  ).length
   const height = spec.type === 'bar' ? rows.length * (12 + 20 * spec.y.length) + (spec.y.length > 1 ? 60 : 36) : 260
 
   useEffect(() => {

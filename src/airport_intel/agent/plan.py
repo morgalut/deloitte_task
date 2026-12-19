@@ -16,13 +16,14 @@ MAX_THRESHOLD = 12_000
 
 
 MAX_AIRPORTS = 6
+DEFAULT_HORIZON, MAX_HORIZON = 12, 12  # forecast months; longer horizons are refused
 DEFAULT_REGION = "New England"
 
 
 class Plan(Contract):
     """Ranges are checked after planning, so an out-of-range request gets an explanation, not a failure."""
 
-    intent: Literal["long_haul", "compare", "rank", "demand", "clarification", "unsupported"]
+    intent: Literal["long_haul", "compare", "rank", "demand", "forecast", "clarification", "unsupported"]
     airports: list[Annotated[str, Field(max_length=80)]] = Field(
         default_factory=list, max_length=MAX_AIRPORTS,
         description="Airport codes or names in the user's own words, or from the previous plan.")
@@ -31,6 +32,8 @@ class Plan(Contract):
     start_month: int = Field(default=1, description="First month of the period, 1-12.")
     end_month: int = Field(default=12, description="Last month of the period, inclusive, 1-12.")
     threshold_miles: int = Field(default=DEFAULT_THRESHOLD, description="Long-haul cut-off, statute miles.")
+    horizon_months: int = Field(default=DEFAULT_HORIZON, description="Only with intent 'forecast': months ahead, "
+                                                                     f"1-{MAX_HORIZON}.")
     clarification_question: str | None = Field(
         default=None, max_length=300, description="Only with intent 'clarification'.")
 

@@ -16,8 +16,18 @@ JSON shapes are defined in `src/airport_intel/domain/answer.py`. Decimals are se
 available and by the threshold control:
 `{"tool": "long_haul", "args": {"airport": "ANC", "year": 2025, "threshold_miles": 3000}}`.
 Other tools: `compare` `{"airports": ["LAX", "SNA"], "year": 2025}`, `rank`
-`{"region": "New England", "year": 2025}`, `demand` `{"airport": "SFO", "year": 2025}`.
-`threshold_miles` is 1-12000. `message` is 1-2000 characters and is always required (shown in the history).
+`{"region": "New England", "year": 2025}`, `demand` `{"airport": "SFO", "year": 2025}`,
+`forecast` `{"airport": "SFO", "horizon": 12}`.
+`threshold_miles` is 1-12000. `horizon` is 1-12 months (default 12).
+
+`forecast` reads the newest published forecast of the current snapshot from `forecast.run/point/backtest`; it
+never fits a model. Forecasts are published offline by `uv run python scripts/forecast.py` (backtest, champion
+choice, refit). The result (`tool: "forecast"`) has a table of the last 24 actual months followed by the
+forecast months (`actual`, `forecast` = champion, `lower`/`upper` = 80% range when calibrated, `baseline` =
+seasonal naive), a line chart of `actual` and `forecast`, metrics with `state: "forecast"` for forecast values
+and `"estimated"` for backtest errors, and sections "Backtest comparison of every model" and "How the champion
+was chosen". Without a published forecast the result has `status: "insufficient_data"` and says to run the
+script. `message` is 1-2000 characters and is always required (shown in the history).
 
 Run `state`: `STARTED`, `RUNNING`, then one of `COMPLETED`, `PARTIAL`, `FAILED`.
 A question that cannot be answered is a `COMPLETED` or `PARTIAL` run with an explanatory answer, not an HTTP error.

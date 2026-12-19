@@ -39,8 +39,19 @@ def _demand(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolRes
                           end_exclusive=end)
 
 
+def _forecast(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:
+    """Reads the published forecast; no model is fitted while answering."""
+    from airport_intel.agent.plan import MAX_HORIZON
+    from airport_intel.application.forecast_view import forecast_view
+
+    if not 1 <= plan.horizon_months <= MAX_HORIZON:
+        raise AnalysisError(f"Forecasts cover 1 to {MAX_HORIZON} months ahead. Longer-term planning should use "
+                            "the FAA Terminal Area Forecast.")
+    return forecast_view(repo, snapshot_id, plan.airports[0], plan.horizon_months)
+
+
 TOOLS: dict[str, Callable[[AnalyticsRepository, UUID, Plan], ToolResult]] = {
-    "long_haul": _long_haul, "compare": _compare, "rank": _rank, "demand": _demand,
+    "long_haul": _long_haul, "compare": _compare, "rank": _rank, "demand": _demand, "forecast": _forecast,
 }
 OPTIONAL_MODULES = {
     "compare": "airport_intel.application.compare_airports",
@@ -53,7 +64,7 @@ def run_tool(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolRe
     tool = TOOLS.get(plan.intent)
     if tool is None:
         raise AnalysisError("This plan does not select an available analysis.")
-    if plan.intent in ("long_haul", "demand") and len(plan.airports) != 1:
+    if plan.intent in ("long_haul", "demand", "forecast") and len(plan.airports) != 1:
         raise AnalysisError("This analysis requires exactly one airport.")
     if plan.intent == "compare" and len(plan.airports) < 2:
         raise AnalysisError("An airport comparison requires at least two airports.")

@@ -44,8 +44,10 @@ class PostgresAnalyticsRepository:
         rows = self._rows("SELECT snapshot_id FROM analytics.snapshot WHERE is_current")
         return rows[0][0] if rows else None
 
-    def snapshot_status(self) -> dict | None:
-        rows = self._rows("SELECT snapshot_id, created_at, coverage FROM analytics.snapshot WHERE is_current")
+    def snapshot_status(self, snapshot_id: UUID | None = None) -> dict | None:
+        where = "snapshot_id = :sid" if snapshot_id is not None else "is_current"
+        rows = self._rows(f"SELECT snapshot_id, created_at, coverage FROM analytics.snapshot WHERE {where}",
+                          **({"sid": snapshot_id} if snapshot_id is not None else {}))
         return dict(rows[0]._mapping) if rows else None
 
     def list_airports(self, search: str | None = None, region: str | None = None) -> list[Airport]:
@@ -173,3 +175,37 @@ class PostgresAnalyticsRepository:
         return [Evidence(id=f"{source_id}:{key}", source_id=source_id, title=title.format(key=key),
                          source_url=url, dataset_version=sha, retrieved_at=at.isoformat(),
                          locator=locator.format(key=key)) for key, url, sha, at in rows]
+
+    def monthly_passengers(self, snapshot_id: UUID, airport_code: str,
+                           activity: str = "enplaned") -> list[tuple[date, int]]:
+        """DataSF monthly passengers, oldest first. If two ingests of a snapshot overlap, the newest wins."""
+        return [(m, int(v)) for m, v in self._rows(f"""
+            SELECT DISTINCT ON (p.month) p.month, p.passenger_count
+            FROM core.airport_passenger_month p JOIN raw.ingest_run r USING (ingest_id)
+            WHERE p.{IN_SNAPSHOT} AND p.airport_code = :code AND p.activity = :activity
+            ORDER BY p.month, r.retrieved_at DESC""",
+            sid=snapshot_id, code=airport_code.strip().upper(), activity=activity)]
+
+    def latest_forecast(self, snapshot_id: UUID, airport_code: str, measure: str) -> dict | None:
+        """The newest published forecast for the snapshot with its points and backtest metrics, or None."""
+        runs = self._rows("""
+            SELECT forecast_id, snapshot_id, airport_code, measure, champion_model_id, train_start, train_end,
+                   horizon, created_at, code_version, config, choice_reason, status
+            FROM forecast.run
+            WHERE snapshot_id = :sid AND airport_code = :code AND measure = :measure AND status = 'published'
+            ORDER BY created_at DESC LIMIT 1""", sid=snapshot_id, code=airport_code.strip().upper(),
+                          measure=measure)
+        if not runs:
+            return None
+        run = dict(runs[0]._mapping)
+        fid = run["forecast_id"]
+        points: dict[str, list[dict]] = {}
+        for model_id, month, value, lower, upper in self._rows(
+                "SELECT model_id, month, value, lower, upper FROM forecast.point WHERE forecast_id = :fid "
+                "ORDER BY model_id, month", fid=fid):
+            points.setdefault(model_id, []).append(
+                {"month": month, "value": value, "lower": lower, "upper": upper})
+        backtest = {model_id: metrics for model_id, metrics in self._rows(
+            "SELECT model_id, metrics FROM forecast.backtest WHERE forecast_id = :fid ORDER BY model_id",
+            fid=fid)}
+        return {**run, "points": points, "backtest": backtest}

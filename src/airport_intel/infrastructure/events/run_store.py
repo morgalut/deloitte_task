@@ -5,8 +5,9 @@ import json
 import logging
 import os
 import socket
+from dataclasses import dataclass
 from threading import Event, Lock, Thread
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, text
@@ -15,7 +16,7 @@ from airport_intel.domain.answer import Answer
 
 TERMINAL = ("COMPLETED", "PARTIAL", "FAILED")
 TERMINAL_EVENTS = ("request.completed", "request.failed")
-RUN = "run_id, session_id, question, state, answer, started_at, finished_at"
+RUN = "run_id, session_id, question, state, answer, started_at, finished_at, trace_id"
 # A live server refreshes its agent.worker row every HEARTBEAT_S; an owner silent for STALE_S is presumed dead.
 # STALE_S is far above one run (about 30 s), and queued runs stay safe because the beat is per process, not per run.
 HEARTBEAT_S, STALE_S = 15.0, 120.0
@@ -26,6 +27,16 @@ class IdempotencyConflict(Exception):
     pass
 
 
+@dataclass
+class PendingFinish:
+    state: str
+    answer: Answer
+    duration_ms: int
+    next_plan: dict | None
+    forget_plan: bool
+    attempts: int = 0
+
+
 class RunStore:
     def __init__(self, engine: Engine, owner_id: UUID | None = None):
         """`owner_id` names this server process; every run it creates records it."""
@@ -34,6 +45,8 @@ class RunStore:
         self._stop = Event()
         self._beat_lock = Lock()
         self._beating: Thread | None = None
+        self._pending_lock = Lock()
+        self._pending: dict[UUID, PendingFinish] = {}
 
     def start_heartbeat(self, interval_s: float = HEARTBEAT_S, stale_after_s: float = STALE_S) -> None:
         """Announces this process as a live owner and keeps it so, sweeping dead owners' runs on each beat.
@@ -61,6 +74,7 @@ class RunStore:
             self._stop.set()
             beating.join()
         try:
+            self.retry_pending_finishes()
             with self._engine.begin() as c:
                 c.execute(text("DELETE FROM agent.worker WHERE owner_id = :o"), {"o": self.owner_id})
         except Exception:
@@ -86,11 +100,15 @@ class RunStore:
         """
         run_id = uuid4()
         with self._engine.begin() as c:
+            # Allocate the identity only after taking the conversation lock. Request order is then
+            # database admission order, independent of which server receives or executes the request.
+            c.execute(text("SELECT session_id FROM agent.conversation WHERE session_id = :s FOR UPDATE"),
+                      {"s": session_id}).one()
             if self._beating:  # fresh beat with the run: no other server can see it ownerless
                 self._heartbeat(c)
             created = c.execute(text("""
-                INSERT INTO agent.run (run_id, session_id, idempotency_key, question, state, owner_id)
-                VALUES (:r, :s, :k, :q, 'STARTED', :o)
+                INSERT INTO agent.run (run_id, session_id, idempotency_key, question, state, owner_id, started_at)
+                VALUES (:r, :s, :k, :q, 'STARTED', :o, clock_timestamp())
                 ON CONFLICT (session_id, idempotency_key) DO NOTHING RETURNING run_id"""),
                                 {"r": run_id, "s": session_id, "k": key, "q": question,
                                  "o": self.owner_id}).first()
@@ -111,6 +129,34 @@ class RunStore:
             c.execute(text("UPDATE agent.run SET state = 'RUNNING' WHERE run_id = :r AND state = 'STARTED'"),
                       {"r": run_id})
 
+    def set_trace_id(self, run_id: UUID, trace_id: str) -> None:
+        """The run's Langfuse trace, for linking from the run to its observations."""
+        with self._engine.begin() as c:
+            c.execute(text("UPDATE agent.run SET trace_id = :t WHERE run_id = :r"), {"t": trace_id, "r": run_id})
+
+    def claim_run(self, run_id: UUID, session_id: UUID) -> Literal["ready", "waiting", "finished"]:
+        """Only the earliest unfinished request in a conversation may start calculating.
+
+        The transaction ends before the calculation; no database connection or row lock is held
+        during model calls. finish() commits the plan before the next request can be claimed.
+        """
+        with self._engine.begin() as c:
+            c.execute(text("SELECT session_id FROM agent.conversation WHERE session_id = :s FOR UPDATE"),
+                      {"s": session_id}).one()
+            run = c.execute(text("SELECT state FROM agent.run WHERE run_id = :r AND session_id = :s"),
+                            {"r": run_id, "s": session_id}).one()
+            if run.state in TERMINAL:
+                return "finished"
+            head = c.execute(text("""SELECT run_id FROM agent.run WHERE session_id = :s
+                                     AND state IN ('STARTED', 'RUNNING')
+                                     ORDER BY request_order LIMIT 1"""), {"s": session_id}).scalar()
+            if head != run_id or run.state != "STARTED":
+                return "waiting"
+            claimed = c.execute(text("""UPDATE agent.run SET state = 'RUNNING'
+                                        WHERE run_id = :r AND state = 'STARTED' RETURNING run_id"""),
+                                {"r": run_id}).scalar()
+            return "ready" if claimed is not None else "finished"
+
     def append(self, run_id: UUID, event_type: str, stage: str, status: str = "ok", *,
                duration_ms: int | None = None, payload: dict[str, Any] | None = None) -> None:
         with self._engine.begin() as c:
@@ -124,6 +170,13 @@ class RunStore:
         The session context is replaced by `next_plan`, cleared by `forget_plan`, otherwise left as it is.
         """
         with self._engine.begin() as c:
+            # Match claim_run/create_run lock ordering: conversation first, then the run.
+            session_id = c.execute(text("SELECT session_id FROM agent.run WHERE run_id = :r"),
+                                   {"r": run_id}).scalar()
+            if session_id is None:
+                return False
+            c.execute(text("SELECT session_id FROM agent.conversation WHERE session_id = :s FOR UPDATE"),
+                      {"s": session_id}).one()
             if not self._lock_open_run(c, run_id):
                 return False
             c.execute(text("""UPDATE agent.run SET state = :state, answer = CAST(:answer AS jsonb),
@@ -140,6 +193,36 @@ class RunStore:
                                {"state": state, "answer_status": answer.status,
                                 "text_source": answer.text_source})
             return True
+
+    def defer_finish(self, run_id: UUID, state: str, answer: Answer, *, duration_ms: int,
+                     next_plan: dict | None = None, forget_plan: bool = False) -> None:
+        """Keep a result whose transaction failed; the heartbeat retries while this owner is alive.
+
+        If the process dies, fail_interrupted() recovers its open runs through the owner heartbeat.
+        """
+        with self._pending_lock:
+            self._pending[run_id] = PendingFinish(state, answer, duration_ms, next_plan, forget_plan)
+
+    def retry_pending_finishes(self) -> None:
+        with self._pending_lock:
+            pending = list(self._pending.items())
+        for run_id, result in pending:
+            try:
+                if result.attempts >= 5:
+                    # A permanently invalid result must not block every subsequent follow-up.
+                    failed = Answer(run_id=str(run_id), session_id=result.answer.session_id, snapshot_id=None,
+                                    status="error", text="The answer could not be saved. Please try again.",
+                                    text_source="deterministic")
+                    self.finish(run_id, "FAILED", failed, duration_ms=result.duration_ms)
+                else:
+                    self.finish(run_id, result.state, result.answer, duration_ms=result.duration_ms,
+                                next_plan=result.next_plan, forget_plan=result.forget_plan)
+            except Exception:
+                result.attempts += 1
+                log.warning("result save for run %s will be retried on the next heartbeat", run_id)
+            else:
+                with self._pending_lock:
+                    self._pending.pop(run_id, None)
 
     def fail_interrupted(self, stale_after_s: float = STALE_S) -> int:
         """Fails unfinished runs that no live server owns; runs of an owner with a fresh heartbeat are kept.
@@ -192,6 +275,7 @@ class RunStore:
         while not self._stop.wait(interval_s):
             try:
                 self._heartbeat()
+                self.retry_pending_finishes()
                 if count := self.fail_interrupted(stale_after_s):
                     log.warning("%d runs of servers that stopped answering were marked FAILED", count)
             except Exception:

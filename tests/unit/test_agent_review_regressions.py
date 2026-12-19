@@ -27,6 +27,7 @@ def services():
     store = create_autospec(RunStore, instance=True)
     store.create_run.side_effect = lambda *args: (uuid4(), "STARTED", True)
     store.last_plan.return_value = None
+    store.claim_run.return_value = "ready"
     service = Services(store, Mock(), [])
     service._graph = Mock()
     service._graph.invoke.side_effect = lambda state, **kw: {"answer": answer(state)}

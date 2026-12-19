@@ -9,7 +9,8 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Condition, Lock
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import create_engine
@@ -25,11 +26,13 @@ from airport_intel.infrastructure.database.postgres_repository import PostgresAn
 from airport_intel.infrastructure.events.run_store import RunStore
 from airport_intel.infrastructure.llm.gemini import GeminiProvider
 from airport_intel.infrastructure.llm.traced import TracedProvider, langfuse_client
+from airport_intel.infrastructure.observability.langfuse_run import RunTrace
 
 log = logging.getLogger(__name__)
 WORKERS, MAX_PENDING = 4, 32
 RUN_STATE = {"partial": "PARTIAL", "insufficient_data": "PARTIAL", "error": "PARTIAL"}
 FAILED_TEXT = "Something went wrong while answering this question. Please try again."
+FINISH_RETRY_DELAYS = (0.1, 0.5)
 
 
 class Busy(Exception):
@@ -38,15 +41,17 @@ class Busy(Exception):
 
 class Services:
     def __init__(self, store: RunStore, repo: AnalyticsRepository, llms: Sequence[LLMProvider],
-                 limits: Limits | None = None):
+                 limits: Limits | None = None, langfuse: Any | None = None):
         self.store, self.repo, self.llms, self.limits = store, repo, list(llms), limits
+        self.langfuse = langfuse  # None: runs are not traced
         self._graph = build_graph()
         self._pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="run")
         self._slots = BoundedSemaphore(MAX_PENDING)
         # Runs of one session execute one after another, in the order they were asked: each one reads the
         # context the previous one left.
-        self._queues: dict[UUID, deque[Callable[[], None]]] = {}
+        self._queues: dict[UUID, deque[Callable[[], bool]]] = {}
         self._lock = Lock()
+        self._idle = Condition(self._lock)
         self._closed = False
 
     @property
@@ -75,9 +80,9 @@ class Services:
             self._slots.release()
         return run_id, state
 
-    def _enqueue(self, session_id: UUID, job: Callable[[], None]) -> None:
+    def _enqueue(self, session_id: UUID, job: Callable[[], bool]) -> None:
         """Called with _lock held; workers take the same lock before reading the queue."""
-  
+
         queue = self._queues.setdefault(session_id, deque())
         queue.append(job)
         if len(queue) == 1:
@@ -92,23 +97,33 @@ class Services:
         while more:
             with self._lock:
                 job = self._queues[session_id][0]
-            try:
-                job()  # never raises: _work catches and records its own failures
-            finally:
-                self._slots.release()
-                with self._lock:
-                    queue = self._queues[session_id]
-                    queue.popleft()
-                    more = bool(queue)
-                    if not more:
-                        del self._queues[session_id]
+            if not job():
+                # A predecessor may be queued on another server. Yield this worker so waiting
+                # follow-ups cannot occupy every worker and starve the earlier requests.
+                time.sleep(0.1)
+                self._pool.submit(self._drain, session_id)
+                return
+            self._slots.release()
+            with self._idle:
+                queue = self._queues[session_id]
+                queue.popleft()
+                more = bool(queue)
+                if not more:
+                    del self._queues[session_id]
+                    self._idle.notify_all()
 
-    def _work(self, run_id: UUID, session_id: UUID, message: str, plan: Plan | None) -> None:
+    def _work(self, run_id: UUID, session_id: UUID, message: str, plan: Plan | None) -> bool:
         started = time.monotonic()
         final: dict = {}
+        trace: RunTrace | None = None
         try:
-            self.store.mark_running(run_id)
-            emit = partial(self.store.append, run_id)
+            turn = self.store.claim_run(run_id, session_id)
+            if turn == "waiting":
+                return False
+            if turn == "finished":
+                return True
+            trace = self._open_trace(run_id, session_id, message, plan)
+            emit = trace.wrap(partial(self.store.append, run_id))
             state = {"run_id": str(run_id), "session_id": str(session_id), "question": message,
                      "direct": plan is not None, "previous_plan": self.store.last_plan(session_id),
                      "notes": []}
@@ -123,20 +138,52 @@ class Services:
             run_state, final = "FAILED", {}
             answer = Answer(run_id=str(run_id), session_id=str(session_id), snapshot_id=None, status="error",
                             text=FAILED_TEXT, text_source="deterministic")
-        try:
-            self.store.finish(run_id, run_state, answer, next_plan=final.get("next_plan"),
-                              forget_plan=bool(final.get("forget_plan")),
-                              duration_ms=round((time.monotonic() - started) * 1000))
-        except Exception:  # the run stays open and is marked FAILED at the next start
-            log.exception("run %s could not be saved", run_id)
+        if trace is not None:  # neither call raises
+            trace.finish(run_state, answer)
+            trace.close()
+        save = {"next_plan": final.get("next_plan"), "forget_plan": bool(final.get("forget_plan")),
+                "duration_ms": round((time.monotonic() - started) * 1000)}
+        for attempt in range(len(FINISH_RETRY_DELAYS) + 1):
+            try:
+                self.store.finish(run_id, run_state, answer, **save)
+                return True
+            except Exception:
+                log.warning("run %s result save failed (attempt %d)", run_id, attempt + 1)
+                if attempt < len(FINISH_RETRY_DELAYS):
+                    time.sleep(FINISH_RETRY_DELAYS[attempt])
+        # A live owner is deliberately excluded from dead-owner cleanup. Keep its unsaved results
+        # explicitly so the heartbeat can retry them after the database recovers, without a restart.
+        self.store.defer_finish(run_id, run_state, answer, **save)
+        return True
 
     def close(self) -> None:
-        with self._lock:
+        with self._idle:
             self._closed = True
+            while self._queues:
+                self._idle.wait()
         # Accepted sessions must drain; cancellation would strand queued runs in STARTED.
         self._pool.shutdown(wait=True)
         # Only now is this process no longer an owner of open runs.
         self.store.stop_heartbeat()
+        self._flush_traces()
+
+    def _open_trace(self, run_id: UUID, session_id: UUID, message: str, plan: Plan | None) -> RunTrace:
+        """The run's Langfuse trace (a no-op without keys); its id is kept on the run. Never raises."""
+        trace = RunTrace(self.langfuse, run_id=str(run_id), session_id=str(session_id), question=message,
+                         direct=plan is not None, models=[llm.model for llm in self.llms]).open()
+        if trace.trace_id:
+            try:
+                self.store.set_trace_id(run_id, trace.trace_id)
+            except Exception:
+                log.warning("run %s: could not save its trace id", run_id)
+        return trace
+
+    def _flush_traces(self) -> None:
+        if self.langfuse is not None:
+            try:
+                self.langfuse.flush()
+            except Exception:
+                log.warning("langfuse: could not flush traces at shutdown")
 
 
 def build_services(settings: Settings) -> Services:
@@ -158,4 +205,4 @@ def build_services(settings: Settings) -> Services:
     limits = Limits(call_seconds=settings.gemini_call_seconds,
                     fallback_call_seconds=settings.gemini_fallback_call_seconds,
                     run_seconds=settings.gemini_run_seconds)
-    return Services(RunStore(engine), PostgresAnalyticsRepository(reader), llms, limits)
+    return Services(RunStore(engine), PostgresAnalyticsRepository(reader), llms, limits, langfuse)

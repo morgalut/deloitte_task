@@ -97,3 +97,51 @@ def test_settings_defaults_match_limits_defaults(monkeypatch):
     assert settings.gemini_call_seconds == defaults.call_seconds == 4
     assert settings.gemini_fallback_call_seconds == defaults.fallback_call_seconds == 8
     assert settings.gemini_run_seconds == defaults.run_seconds == 28
+
+
+class UnreportedUsageModel:
+    """Answers, or fails, without reporting token usage."""
+
+    model = "unreported"
+
+    def __init__(self, error: LLMError | None = None):
+        self.error, self.calls = error, 0
+
+    def generate(self, *, system, prompt, schema, max_output_tokens, timeout_s):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return LLMReply(schema(text="ok"), input_tokens=None, output_tokens=None)
+
+
+def test_unknown_output_usage_counts_the_full_allowance():
+    model = UnreportedUsageModel()
+    llm, events = bounded(model, tokens=3000, output_tokens=2048)
+    ask(llm)
+    with pytest.raises(LLMError) as raised:
+        ask(llm)
+    assert raised.value.reason == "run_limit_reached"
+    assert model.calls == 1
+    completed = [p for e, p in events if e == "llm.completed"]
+    assert completed == [{"model": "unreported", "input_tokens": None, "output_tokens": None}]
+
+
+def test_failed_call_without_usage_counts_the_full_allowance():
+    model = UnreportedUsageModel(error=LLMError("invalid_output"))
+    llm, events = bounded(model, tokens=3000, output_tokens=2048)
+    with pytest.raises(LLMError):
+        ask(llm)
+    with pytest.raises(LLMError) as raised:
+        ask(llm)
+    assert raised.value.reason == "run_limit_reached"
+    assert model.calls == 1
+    failed = [p for e, p in events if e == "llm.failed"]
+    assert failed[0]["output_tokens"] is None
+
+
+def test_reported_output_usage_is_counted_as_reported():
+    model = SlowModel("main")  # reports 10 input and 5 output tokens
+    llm, _ = bounded(model, calls=10, tokens=3000, output_tokens=2048)
+    for _ in range(5):
+        ask(llm)
+    assert len(model.timeouts) == 5

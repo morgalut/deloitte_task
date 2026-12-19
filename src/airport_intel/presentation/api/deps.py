@@ -7,7 +7,15 @@ from uuid import UUID
 from fastapi import HTTPException, Request
 from pydantic import Field, StringConstraints
 
-from airport_intel.agent.plan import DEFAULT_REGION, DEFAULT_THRESHOLD, DEFAULT_YEAR, MAX_AIRPORTS, Plan
+from airport_intel.agent.plan import (
+    DEFAULT_HORIZON,
+    DEFAULT_REGION,
+    DEFAULT_THRESHOLD,
+    DEFAULT_YEAR,
+    MAX_AIRPORTS,
+    MAX_HORIZON,
+    Plan,
+)
 from airport_intel.bootstrap import Services
 from airport_intel.domain.contracts import Contract
 
@@ -41,6 +49,11 @@ class DemandArgs(Contract):
     year: Year = DEFAULT_YEAR
 
 
+class ForecastArgs(Contract):
+    airport: Code
+    horizon: int = Field(default=DEFAULT_HORIZON, ge=1, le=MAX_HORIZON)
+
+
 class LongHaulRequest(Contract):
     tool: Literal["long_haul"]
     args: LongHaulArgs
@@ -61,7 +74,12 @@ class DemandRequest(Contract):
     args: DemandArgs
 
 
-ToolRequest = Annotated[LongHaulRequest | CompareRequest | RankRequest | DemandRequest,
+class ForecastRequest(Contract):
+    tool: Literal["forecast"]
+    args: ForecastArgs
+
+
+ToolRequest = Annotated[LongHaulRequest | CompareRequest | RankRequest | DemandRequest | ForecastRequest,
                         Field(discriminator="tool")]
 
 
@@ -69,6 +87,8 @@ def plan_of(request: ToolRequest) -> Plan:
     """A tool request becomes the same plan the model would produce, so it takes the same checked path."""
     args = request.args.model_dump()
     airports = args.pop("airports", None) or ([args.pop("airport")] if "airport" in args else [])
+    if "horizon" in args:
+        args["horizon_months"] = args.pop("horizon")
     return Plan(intent=request.tool, airports=[a.upper() if len(a) <= 4 else a for a in airports], **args)
 
 

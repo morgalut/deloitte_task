@@ -2,19 +2,26 @@
 
 A high score means growth, full planes and delays: reasons to look closer. It is not evidence that a terminal
 expansion is feasible or profitable, which needs terminal capacity data that the loaded sources do not have.
+
+The work is split into stages, each with one job:
+  1. assess_coverage   which states and sources the snapshot manifest covers (pure, no queries)
+  2. screen_airports   eligible airports and their four indicators (business rules)
+  3. score             the two rankings and the rank ranges (policy)
+  4. _build_result     tables, notes and evidence for the answer (presentation)
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from airport_intel.application.periods import cell, check_months, percent
+from airport_intel.application.periods import cell, percent
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, metric, name
 from airport_intel.domain.airport import PRIMARY_AIRPORT_ENPLANEMENTS, REGIONS, Airport
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Section, Table, ToolResult
-from airport_intel.domain.errors import AnalysisError
+from airport_intel.domain.errors import AnalysisError, PeriodNotCovered
 from airport_intel.domain.metrics import count, growth, ratio
 from airport_intel.domain.scoring import SCREEN_V1, SCREEN_V1_REDUCED, Policy, rank
 
@@ -23,64 +30,209 @@ from airport_intel.domain.scoring import SCREEN_V1, SCREEN_V1_REDUCED, Policy, r
 MIN_DELAY_COVERAGE = Decimal("0.5")
 FORECAST_YEARS = 5
 
+Values = dict[int, dict[str, Decimal | None]]
+
 
 def rank_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, region: str = "New England",
                   year: int = 2025) -> ToolResult:
-    states = {k.lower(): v for k, v in REGIONS.items()}.get(region.strip().lower())
-    if states is None:
-        raise AnalysisError(f"Rankings are available for: {', '.join(REGIONS)}.")
-    region = next(k for k in REGIONS if k.lower() == region.strip().lower())
-    start, end, prior = date(year, 1, 1), date(year + 1, 1, 1), date(year - 1, 1, 1)
-    airports = {a.airport_id: a for a in repo.list_airports(region=region)}
-    for state in states:  # every state file must cover both years, otherwise growth is not comparable
-        some = next((a for a in airports.values() if a.state == state), None)
-        if some:
-            check_months(repo, snapshot_id, "BTS_T100", some, prior, end)
-            check_months(repo, snapshot_id, "BTS_ONTIME", some, start, end)
-
-    now = _yearly(repo, snapshot_id, list(airports), start, end)
-    before = _yearly(repo, snapshot_id, list(airports), prior, start)
-    passengers = {aid: now.get(aid, {}).get("passengers", 0) for aid in airports}
-    eligible = [a for aid, a in airports.items() if passengers[aid] >= PRIMARY_AIRPORT_ENPLANEMENTS]
-    small = sorted(((a, passengers[aid]) for aid, a in airports.items()
-                    if 0 < passengers[aid] < PRIMARY_AIRPORT_ENPLANEMENTS), key=lambda x: -x[1])
-    if not eligible:
+    region, states = resolve_region(region)
+    coverage = assess_coverage(_manifest(repo, snapshot_id), states, year)
+    if not coverage.covered_states:
+        raise PeriodNotCovered(f"The loaded data has no complete BTS T-100 traffic for {year - 1} and {year} in "
+                               f"any {region} state ({', '.join(states)}), so no {region} ranking can be made.")
+    airports = [a for a in repo.list_airports(region=region) if a.state in coverage.covered_states]
+    if not airports:
+        raise PeriodNotCovered(f"No airports with complete traffic coverage are loaded for {region}.")
+    coverage = replace(coverage, ontime_complete=_ontime_complete(repo, snapshot_id, airports[0], year))
+    screening = screen_airports(repo, snapshot_id, airports, year, use_delays=coverage.ontime_complete)
+    if not screening.eligible:
         raise AnalysisError(f"No {region} airport had {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers in {year}.")
+    return _build_result(repo, snapshot_id, region, year, coverage, screening, score(screening.values))
 
-    ids = [a.airport_id for a in eligible]
-    delays = repo.punctuality(snapshot_id, ids, start, end, "departure")
-    forecast = repo.official_enplanements(snapshot_id, [a.code for a in eligible], [year, year + FORECAST_YEARS])
 
-    values, info = {}, {}
+# 1. Coverage ---------------------------------------------------------------------------------------------
+
+def resolve_region(region: str) -> tuple[str, tuple[str, ...]]:
+    key = region.strip().lower()
+    for known, states in REGIONS.items():
+        if known.lower() == key:
+            return known, states
+    raise AnalysisError(f"Rankings are available for: {', '.join(REGIONS)}.")
+
+
+@dataclass(frozen=True)
+class Coverage:
+    states: tuple[str, ...]
+    missing: dict[str, list[int]]  # state -> years without a complete T-100 file ("CT-2025")
+    ontime_complete: bool = False  # On-Time files are national: the whole ranking year or nothing
+
+    @property
+    def covered_states(self) -> tuple[str, ...]:
+        return tuple(s for s in self.states if s not in self.missing)
+
+    def gap_text(self) -> str:
+        return ", ".join(f"{s} ({' and '.join(map(str, ys))})" for s, ys in self.missing.items())
+
+
+def assess_coverage(manifest: dict[str, list[dict]], states: tuple[str, ...], year: int) -> Coverage:
+    """Every state must have whole T-100 years for the ranking year and the one before, otherwise growth
+    is not comparable. A state without them is named, never silently dropped from a regional ranking."""
+    t100 = manifest.get("BTS_T100", [])
+    missing: dict[str, list[int]] = {}
+    for state in states:
+        months = _months([p for p in t100 if p["key"].startswith(f"{state}-")])
+        gaps = [y for y in (year - 1, year) if not _whole_year(months, y)]
+        if gaps:
+            missing[state] = gaps
+    return Coverage(states, missing)
+
+
+def _ontime_complete(repo: AnalyticsRepository, snapshot_id: UUID, airport: Airport, year: int) -> bool:
+    """On-Time files are national, so any airport tells whether the whole year is in the snapshot."""
+    return repo.covered_months(snapshot_id, "BTS_ONTIME", airport.airport_id, date(year, 1, 1),
+                               date(year + 1, 1, 1)) >= 12
+
+
+def _manifest(repo: AnalyticsRepository, snapshot_id: UUID) -> dict[str, list[dict]]:
+    status = repo.snapshot_status(snapshot_id) or {}
+    sources = (status.get("coverage") or {}).get("sources", {})
+    return {source: s.get("partitions", []) for source, s in sources.items()}
+
+
+def _months(partitions: list[dict]) -> set[int]:
+    out: set[int] = set()
+    for p in partitions:
+        if p.get("first") and p.get("last"):
+            first, last = date.fromisoformat(p["first"]), date.fromisoformat(p["last"])
+            out.update(range(first.year * 12 + first.month, last.year * 12 + last.month + 1))
+    return out
+
+
+def _whole_year(months: set[int], year: int) -> bool:
+    return set(range(year * 12 + 1, year * 12 + 13)) <= months
+
+
+# 2. Screening --------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Screening:
+    eligible: list[Airport]
+    small: list[tuple[Airport, int]]  # below the passenger floor, largest first
+    values: Values
+    passengers: dict[int, int]
+    delay_coverage: dict[int, Decimal]
+    missing_forecast_years: list[int] = field(default_factory=list)
+
+
+def screen_airports(repo: AnalyticsRepository, snapshot_id: UUID, airports: list[Airport], year: int, *,
+                    use_delays: bool) -> Screening:
+    start, end, prior = date(year, 1, 1), date(year + 1, 1, 1), date(year - 1, 1, 1)
+    ids = [a.airport_id for a in airports]
+    now, before = _yearly(repo, snapshot_id, ids, start, end), _yearly(repo, snapshot_id, ids, prior, start)
+    passengers = {a.airport_id: now.get(a.airport_id, {}).get("passengers", 0) for a in airports}
+    eligible = [a for a in airports if passengers[a.airport_id] >= PRIMARY_AIRPORT_ENPLANEMENTS]
+    small = sorted(((a, passengers[a.airport_id]) for a in airports
+                    if 0 < passengers[a.airport_id] < PRIMARY_AIRPORT_ENPLANEMENTS), key=lambda x: -x[1])
+    if not eligible:
+        return Screening([], small, {}, passengers, {})
+
+    eligible_ids = [a.airport_id for a in eligible]
+    # A partial On-Time year would give a biased delay rate: without the full year there is no delay indicator.
+    delays = repo.punctuality(snapshot_id, eligible_ids, start, end, "departure") if use_delays else {}
+    years = [year, year + FORECAST_YEARS]
+    forecast = repo.official_enplanements(snapshot_id, [a.code for a in eligible], years)
+    # A fiscal year absent from the loaded TAF leaves the forecast indicator empty (None), never zero.
+    missing_fy = [fy for fy in years if not any(k[1] == fy for k in forecast)]
+
+    values: Values = {}
+    delay_coverage: dict[int, Decimal] = {}
     for a in eligible:
         n, p = now[a.airport_id], before.get(a.airport_id, {})
         d = delays.get(a.airport_id)
-        coverage = Decimal(d.reported) / n["performed"] if d and n["performed"] else Decimal(0)
+        cov = Decimal(d.reported) / n["performed"] if d and n["performed"] else Decimal(0)
         f0, f5 = forecast.get((a.code, year)), forecast.get((a.code, year + FORECAST_YEARS))
-        g5 = (Decimal(f5) / Decimal(f0)) ** (Decimal(1) / FORECAST_YEARS) - 1 if f0 and f5 else None
         values[a.airport_id] = {
             "growth": growth("passenger_growth", n["passengers"], p.get("passengers")).value,
             "occupancy": ratio("seat_occupancy", n["passengers"], n["seats"]).value,
-            "forecast": g5,
+            "forecast": (Decimal(f5) / Decimal(f0)) ** (Decimal(1) / FORECAST_YEARS) - 1 if f0 and f5 else None,
             "delay": (ratio("departure_delay_rate", d.delays.delayed, d.delays.eligible).value
-                      if d and coverage >= MIN_DELAY_COVERAGE else None),
+                      if d and cov >= MIN_DELAY_COVERAGE else None),
         }
-        info[a.airport_id] = {"passengers": n["passengers"], "coverage": coverage}
+        delay_coverage[a.airport_id] = cov
+    return Screening(eligible, small, values, passengers, delay_coverage, missing_fy)
 
-    full = rank(SCREEN_V1, values)
-    reduced = rank(SCREEN_V1_REDUCED, values)
-    spread = _rank_range(SCREEN_V1, values)
 
+# 3. Scoring ----------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Ranking:
+    full: list[tuple[int, Decimal]]  # four indicators; airports missing one are left out
+    reduced: list[tuple[int, Decimal]]  # growth and seats filled only
+    spread: dict[int, str]  # rank range of the full ranking
+
+
+def score(values: Values) -> Ranking:
+    return Ranking(rank(SCREEN_V1, values), rank(SCREEN_V1_REDUCED, values), _rank_range(SCREEN_V1, values))
+
+
+# 4. Presentation -----------------------------------------------------------------------------------------
+
+def _coverage_notes(region: str, year: int, coverage: Coverage, screening: Screening) -> list[str]:
+    notes = []
+    if coverage.missing:
+        which = "that state" if len(coverage.missing) == 1 else "those states"
+        notes.append(f"Incomplete regional coverage: BTS T-100 traffic is not loaded for {coverage.gap_text()}. "
+                     f"Airports in {which} are not in this ranking, so it covers only part of {region}.")
+    if not coverage.ontime_complete:
+        notes.append(f"BTS On-Time data does not cover all of {year}, so no airport has a delay indicator "
+                     "and none gets a four-indicator score.")
+    if screening.missing_forecast_years:
+        notes.append("The loaded FAA Terminal Area Forecast has no enplanements for fiscal year "
+                     f"{' or '.join(map(str, screening.missing_forecast_years))}, so the forecast indicator is "
+                     "unavailable (not counted as zero).")
+    return notes
+
+
+def _parameters(year: int, coverage: Coverage, screening: Screening) -> dict:
+    out: dict = {"policy": SCREEN_V1.version, "min_passengers": PRIMARY_AIRPORT_ENPLANEMENTS}
+    if coverage.missing:
+        out["missing_states"] = ", ".join(coverage.missing)
+        out["missing_state_years"] = coverage.gap_text()
+    if not coverage.ontime_complete:
+        out["incomplete_ontime_year"] = year
+    if screening.missing_forecast_years:
+        out["missing_forecast_years"] = ", ".join(map(str, screening.missing_forecast_years))
+    return out
+
+
+def _evidence(repo: AnalyticsRepository, snapshot_id: UUID, year: int, coverage: Coverage) -> list:
+    start, end, prior = date(year, 1, 1), date(year + 1, 1, 1), date(year - 1, 1, 1)
+    any_state = coverage.states[0]
+    out = [e for st in coverage.covered_states for e in repo.evidence(snapshot_id, "BTS_T100", st, prior, end)]
+    if coverage.ontime_complete:
+        out += repo.evidence(snapshot_id, "BTS_ONTIME", any_state, start, end)
+    out += repo.evidence(snapshot_id, "FAA_TAF", any_state, start, end)
+    return dedupe(out)
+
+
+def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, year: int, coverage: Coverage,
+                  screening: Screening, ranking: Ranking) -> ToolResult:
+    eligible, values = screening.eligible, screening.values
+    full, reduced = ranking.full, ranking.reduced
     by_id = {a.airport_id: a for a in eligible}
-    main_rows = [_row(i + 1, by_id[aid], score, values[aid], SCREEN_V1, info[aid]) | {"rank_range": spread[aid]}
-                 for i, (aid, score) in enumerate(full)]
-    reduced_rows = [_row(i + 1, by_id[aid], score, values[aid], SCREEN_V1_REDUCED, info[aid])
-                    for i, (aid, score) in enumerate(reduced)]
+    info = {aid: {"passengers": screening.passengers[aid], "coverage": screening.delay_coverage[aid]}
+            for aid in by_id}
+
+    main_rows = [_row(i + 1, by_id[aid], s, values[aid], SCREEN_V1, info[aid]) | {"rank_range": ranking.spread[aid]}
+                 for i, (aid, s) in enumerate(full)]
+    reduced_rows = [_row(i + 1, by_id[aid], s, values[aid], SCREEN_V1_REDUCED, info[aid])
+                    for i, (aid, s) in enumerate(reduced)]
     unscored = [{"airport": a.code, "name": a.name, "passengers": info[a.airport_id]["passengers"],
                  "reason": _missing(values[a.airport_id], info[a.airport_id]["coverage"])}
                 for a in eligible if a.airport_id not in dict(full)]
     unscored += [{"airport": a.code, "name": a.name, "passengers": n,
-                  "reason": f"Fewer than {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers"} for a, n in small]
+                  "reason": f"Fewer than {PRIMARY_AIRPORT_ENPLANEMENTS:,} departing passengers"}
+                 for a, n in screening.small]
 
     top = [by_id[aid] for aid, _ in full[:3]]
     metrics = [metric(count("airports_screened", len(eligible), "airports"), "Airports screened")]
@@ -89,16 +241,17 @@ def rank_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, region: str =
     metrics += [metric(count("screen_score_reduced", s, "points"), f"Two-indicator score, {by_id[aid].code}",
                        f"screen_score_reduced_{by_id[aid].code}") for aid, s in reduced]
 
-    evidence = [e for st in states for e in repo.evidence(snapshot_id, "BTS_T100", st, prior, end)]
-    evidence += repo.evidence(snapshot_id, "BTS_ONTIME", states[0], start, end)
-    evidence += repo.evidence(snapshot_id, "FAA_TAF", states[0], start, end)
+    summary = _summary(region, year, len(eligible), full, reduced, by_id, top)
+    if coverage.missing:
+        summary = (f"Coverage is incomplete: no BTS T-100 traffic is loaded for {coverage.gap_text()}, so only "
+                   f"{', '.join(coverage.covered_states)} airports are ranked. " + summary)
 
     return ToolResult(
         tool="rank", status="partial", title=f"{region} airports: pressure screening, {year}",
-        summary=_summary(region, year, len(eligible), full, reduced, by_id, top),
-        scope=ScopeView(airports=[a.code for a in eligible], start=start, end_exclusive=end,
-                        direction="outbound", service="Scheduled passenger service",
-                        parameters={"policy": SCREEN_V1.version, "min_passengers": PRIMARY_AIRPORT_ENPLANEMENTS}),
+        summary=summary,
+        scope=ScopeView(airports=[a.code for a in eligible], start=date(year, 1, 1),
+                        end_exclusive=date(year + 1, 1, 1), direction="outbound",
+                        service="Scheduled passenger service", parameters=_parameters(year, coverage, screening)),
         metrics=metrics,
         table=_table(main_rows, SCREEN_V1, with_range=True),
         chart=ChartSpec(type="bar", title="Screening score (0 to 100)", x="airport", y=["score"], kind="number"),
@@ -136,11 +289,12 @@ def rank_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, region: str =
             "Rank range: best and worst rank when each indicator in turn gets double weight.",
         ],
         limitations=[
+            *_coverage_notes(region, year, coverage, screening),
             "A high score is a reason to investigate, not a finding that expansion is needed or profitable.",
             "No source here measures terminal capacity, so terminal congestion cannot be confirmed.",
             "Growth of a small airport can reflect a single new route.",
         ],
-        evidence=dedupe(evidence))
+        evidence=_evidence(repo, snapshot_id, year, coverage))
 
 
 def _yearly(repo, snapshot_id, ids, start, end) -> dict[int, dict[str, int]]:

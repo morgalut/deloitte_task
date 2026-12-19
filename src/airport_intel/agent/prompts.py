@@ -15,6 +15,7 @@ Intents:
   side.
 - rank: rank or screen the airports of a region, for example as candidates for investment or expansion.
 - demand: passenger demand, trend, seasonality, capacity or unmet demand at ONE airport, and its causes.
+- forecast: future monthly passenger numbers at ONE airport; horizon_months 1 to 12, 12 unless stated.
 - clarification: the question fits an intent above but cannot be planned: an airport is missing, a comparison
   names only one airport, the period is longer than one calendar year or not made of whole months, or a
   distance is not in miles. Write one short clarification_question and keep every field already known.
@@ -76,8 +77,9 @@ def composer_prompt(result: ToolResult, rejected: list[str] | None = None) -> st
         "title": result.title, "summary": result.summary, "status": result.status,
         "parameters": result.scope.parameters,
         "metrics": [{"label": m.label, "state": m.state,
-                     "value": _format(m.value, "percent" if m.unit == "fraction" else "number"),
-                     "unit": "share" if m.unit == "fraction" else m.unit} for m in result.metrics],
+                     "value": _format(m.value, "percent" if m.unit.startswith("fraction") else "number"),
+                     "unit": "share" if m.unit == "fraction" else m.unit.replace("fraction ", "", 1)}
+                    for m in result.metrics],
         "table": _rows(result.table),
         "sections": [{"title": s.title, "note": s.note, "rows": _rows(s.table)} for s in result.sections],
         "limitations": result.limitations,

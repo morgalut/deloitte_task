@@ -59,6 +59,14 @@ owner account `airport` is used for migrations, the ingest, and saving runs and 
 
 **Several servers can share one database.** Each server sends a heartbeat every 15 seconds. At startup, and
 on every heartbeat, a server marks as failed only unfinished runs whose server has been silent for 2 minutes.
+Migration `0006` also assigns a database request order within conversations. A follow-up waits for every
+earlier unfinished request in its conversation before reading context, including requests on another server.
+Waiting requests yield their worker so other conversations can progress. No database lock is held during
+model calls. Run `uv run alembic upgrade head` before starting an updated backend.
+
+If saving an answer fails, the worker retries three times, then keeps the result for the heartbeat to retry.
+After repeated result errors it saves a terminal failure instead, allowing the next question to proceed.
+If the server exits before recovery, the existing dead-owner cleanup marks the unfinished request failed.
 
 **A question goes through these steps**, each stored as an event and shown live in the page:
 `request.started` → `plan.created` → `tool.started` → `tool.completed` → `answer.validated` → `request.completed`.
