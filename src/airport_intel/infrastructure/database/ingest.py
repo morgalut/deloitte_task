@@ -20,7 +20,7 @@ from airport_intel.infrastructure.providers import bts, faa, noaa, socrata
 from airport_intel.infrastructure.providers.http import Artifact, RawStore, SourceError
 
 # Bump when parsing rules change so that cached files are loaded again.
-PARSER_VERSION = "p1"
+PARSER_VERSION = "p2"
 
 
 @dataclass
@@ -32,6 +32,7 @@ class Loaded:
     first: date | None
     last: date | None
     reused: bool
+    scope: str = ""  # what the rows were filtered to, e.g. "CA+VT"; "" = everything in the file
 
 
 def _copy(cur: psycopg.Cursor, table: str, df: pl.DataFrame) -> None:
@@ -45,13 +46,15 @@ def _copy(cur: psycopg.Cursor, table: str, df: pl.DataFrame) -> None:
 
 
 def load(cur: psycopg.Cursor, art: Artifact, table: str, period: str | None,
-         parse: Callable[[bytes], tuple[pl.DataFrame, pl.DataFrame | None, int]]) -> Loaded:
-    partition = f"{art.partition}@{PARSER_VERSION}"
+         parse: Callable[[bytes], tuple[pl.DataFrame, pl.DataFrame | None, int]], *, scope: str = "") -> Loaded:
+    # The same file filtered to other states is another set of rows, so the filter is part of the identity.
+    # Queries read the part before the first '@'.
+    partition = f"{art.partition}@{PARSER_VERSION}" + (f"@{scope}" if scope else "")
     cur.execute("""SELECT ingest_id, rows_out, rows_rejected, first_period, last_period FROM raw.ingest_run
                    WHERE source_id=%s AND partition_key=%s AND sha256=%s""",
                 (art.source_id, partition, art.sha256))
     if hit := cur.fetchone():
-        return Loaded(hit[0], art, *hit[1:], reused=True)
+        return Loaded(hit[0], art, *hit[1:], reused=True, scope=scope)
     df, rejected, rows_in = parse(art.read())
     if df.is_empty():
         raise SourceError(f"{art.source_id} {art.partition}: no valid rows")
@@ -65,7 +68,7 @@ def load(cur: psycopg.Cursor, art: Artifact, table: str, period: str | None,
         cur.executemany("INSERT INTO raw.quarantine (ingest_id, reason, row_data) VALUES (%s,%s,%s)",
                         [(iid, "invalid or duplicate row", json.dumps(r, default=str))
                          for r in rejected.iter_rows(named=True)])
-    return Loaded(iid, art, df.height, n_rej, first, last, reused=False)
+    return Loaded(iid, art, df.height, n_rej, first, last, reused=False, scope=scope)
 
 
 def _upsert_airports(cur, t100: Iterable[tuple[Artifact, str, int]], names: dict, geo: dict) -> None:
@@ -89,7 +92,7 @@ def _upsert_airports(cur, t100: Iterable[tuple[Artifact, str, int]], names: dict
 
 def publish(cur: psycopg.Cursor, loads: list[Loaded], gaps: list[str]) -> tuple[UUID, bool]:
     """Make this set of ingests the current snapshot. An identical set is reused, not duplicated."""
-    manifest = json.dumps(sorted(f"{x.artifact.source_id}:{x.artifact.partition}:{x.artifact.sha256}"
+    manifest = json.dumps(sorted(f"{x.artifact.source_id}:{x.artifact.partition}:{x.artifact.sha256}:{x.scope}"
                                  for x in loads) + [PARSER_VERSION])
     digest = hashlib.sha256(manifest.encode()).hexdigest()
     cur.execute("SELECT snapshot_id FROM analytics.snapshot WHERE manifest_hash=%s", (digest,))
@@ -138,6 +141,7 @@ def run(dsn: str, store: RawStore, states: list[str], year: int, months: range, 
         gaps.append(f"NOAA airport metadata unavailable: {e}")
     taf_df, names, taf_rows = faa.parse_taf(taf.read(), set(states))
 
+    scope = "+".join(sorted(states))
     loads: list[Loaded] = []
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(712001)")  # one ingest at a time
@@ -146,12 +150,13 @@ def run(dsn: str, store: RawStore, states: list[str], year: int, months: range, 
                               lambda b, s=s, y=y: _drop_city(bts.parse_t100(b, s, y))))
         for art, m in ontime:
             loads.append(load(cur, art, "core.flight_ontime", "flight_date",
-                              lambda b, m=m: _drop_states(bts.parse_ontime(b, set(states), year, m))))
+                              lambda b, m=m: _drop_states(bts.parse_ontime(b, set(states), year, m)), scope=scope))
             if not loads[-1].reused:
                 log(f"on-time {art.partition}: {loads[-1].rows_out} rows")
         loads.append(load(cur, sfo, "core.airport_passenger_month", "month",
                           lambda b: ((p := socrata.parse_sfo(b))[0], None, p[1])))
-        loads.append(load(cur, taf, "core.airport_forecast_annual", None, lambda b: (taf_df, None, taf_rows)))
+        loads.append(load(cur, taf, "core.airport_forecast_annual", None, lambda b: (taf_df, None, taf_rows),
+                          scope=scope))
         _upsert_airports(cur, t100, names, geo)
         load_facts(cur)
         sid, created = publish(cur, loads, gaps)

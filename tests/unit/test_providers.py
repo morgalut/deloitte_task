@@ -41,7 +41,8 @@ def test_t100_skips_documentation_and_the_other_states_rows():
     assert ok["departures_performed"][0] == 9
 
 
-@pytest.mark.parametrize("row", [{"SEATS": "-1"}, {"PASSENGERS": ""}, {"YEAR": "2023"}, {"MONTH": "13"}])
+@pytest.mark.parametrize("row", [{"SEATS": "-1"}, {"PASSENGERS": ""}, {"YEAR": "2023"}, {"MONTH": "13"},
+                                 {"PASSENGERS": "1.6"}, {"DISTANCE": "far"}, {"DISTANCE": "-5"}])
 def test_t100_quarantines_bad_rows_instead_of_zero_filling(row):
     ok, bad, _ = bts.parse_t100(t100({}, row), "VT", 2025)
     assert (ok.height, bad.height) == (1, 1)
@@ -77,6 +78,27 @@ def test_ontime_filters_states_and_quarantines_duplicates():
     ok, bad, read = bts.parse_ontime(body, {"CA"}, 2025, 1)
     assert (read, ok.height, bad.height) == (4, 1, 2)
     assert ok["dep_del15"][0] == 1 and ok["arr_del15"][0] is None
+
+
+@pytest.mark.parametrize("row", [{"Cancelled": "2"}, {"Diverted": "0.5"}, {"DepDel15": "3"}, {"ArrDel15": "x"}])
+def test_ontime_quarantines_flags_that_are_not_zero_or_one(row):
+    ok, bad, _ = bts.parse_ontime(ontime({}, {"CRSDepTime": "1000", **row}), {"CA"}, 2025, 1)
+    assert (ok.height, bad.height) == (1, 1)
+
+
+def test_noaa_cache_is_not_reused_for_other_airports(tmp_path, monkeypatch):
+    asked = []
+
+    def fake_fetch(http, method, url, *, params):
+        asked.append(params["ids"])
+        return json.dumps([{"iataId": i[1:], "icaoId": i, "lat": 1, "lon": 2}
+                           for i in params["ids"].split(",")]).encode()
+
+    monkeypatch.setattr(noaa, "fetch", fake_fetch)
+    store = RawStore(tmp_path)
+    for ids in (["KBOS"], ["KLAX"], ["KBOS"]):
+        assert list(noaa.parse_airports(noaa.fetch_airports(store, ids).read())) == [ids[0][1:]]
+    assert asked == ["KBOS", "KLAX"]
 
 
 @pytest.mark.parametrize("body", [b"<html>error</html>", b"PK\x03\x04broken", zipped(a__txt="x")])

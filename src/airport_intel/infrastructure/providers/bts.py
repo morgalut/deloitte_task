@@ -7,6 +7,8 @@ from html import unescape
 
 import polars as pl
 
+from airport_intel.domain.airport import STATE_NAMES
+
 from .http import Artifact, RawStore, SourceError, client, fetch, unzip_member
 
 T100_URL = "https://www.transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=Nv4+Pn44vr45&gnoyr_VQ=FMG"
@@ -17,9 +19,6 @@ T100_FIELDS = """DEPARTURES_SCHEDULED DEPARTURES_PERFORMED SEATS PASSENGERS DIST
 UNIQUE_CARRIER_NAME UNIQUE_CARRIER_ENTITY REGION ORIGIN_AIRPORT_ID ORIGIN ORIGIN_CITY_NAME ORIGIN_STATE_ABR
 DEST_AIRPORT_ID DEST DEST_STATE_ABR DEST_COUNTRY AIRCRAFT_TYPE AIRCRAFT_CONFIG YEAR MONTH CLASS
 DATA_SOURCE""".split()
-
-STATE_NAMES = {"CT": "Connecticut", "MA": "Massachusetts", "ME": "Maine", "NH": "New Hampshire",
-               "RI": "Rhode Island", "VT": "Vermont", "AK": "Alaska", "CA": "California"}
 
 ONTIME_COLUMNS = {
     "FlightDate": "flight_date", "Reporting_Airline": "carrier",
@@ -75,6 +74,22 @@ def t100_csv(body: bytes) -> bytes:
     return unzip_member(body, lambda n: n.startswith("T_T100") and n.endswith(".csv"))
 
 
+def _whole(c: str) -> pl.Expr:
+    """'9.00' is 9. A fraction such as '1.6' is not a count: it becomes null, never rounded."""
+    number = pl.col(c).cast(pl.Float64, strict=False)
+    return pl.when(number == number.round(0)).then(number).cast(pl.Int64, strict=False)
+
+
+def _flag(c: str) -> pl.Expr:
+    """Only 0 and 1 are flags; anything else becomes null."""
+    number = pl.col(c).cast(pl.Float64, strict=False)
+    return pl.when(number.is_in([0.0, 1.0])).then(number).cast(pl.Int8, strict=False)
+
+
+def _blank(c: str) -> pl.Expr:
+    return pl.col(c).is_null() | (pl.col(c).str.strip_chars() == "")
+
+
 def parse_t100(body: bytes, state: str, year: int) -> tuple[pl.DataFrame, pl.DataFrame, int]:
     """Return (valid outbound rows, rejected rows, rows read).
 
@@ -85,9 +100,7 @@ def parse_t100(body: bytes, state: str, year: int) -> tuple[pl.DataFrame, pl.Dat
     if missing := set(T100_FIELDS) - set(raw.columns):
         raise SourceError(f"T-100 schema changed: missing {sorted(missing)}")
     own = raw.filter(pl.col("ORIGIN_STATE_ABR") == state)
-
-    def whole(c):
-        return pl.col(c).cast(pl.Float64, strict=False).round(0).cast(pl.Int64, strict=False)
+    whole = _whole
 
     df = own.select(
         # Parsing text turns an impossible month into null, which is then quarantined.
@@ -105,14 +118,17 @@ def parse_t100(body: bytes, state: str, year: int) -> tuple[pl.DataFrame, pl.Dat
         whole("DEPARTURES_PERFORMED").alias("departures_performed"),
         whole("SEATS").alias("seats"), whole("PASSENGERS").alias("passengers"),
         whole("DISTANCE").alias("distance_miles"),
+        # A distance may be absent, but one that is present must be readable.
+        (_blank("DISTANCE") | whole("DISTANCE").is_not_null()).alias("distance_ok"),
     )
     optional = {"dest_state", "dest_country", "carrier_name", "distance_miles"}
     need = [c for c in df.columns if c not in optional]
     ok = pl.all_horizontal(
-        *[pl.col(c).is_not_null() for c in need], pl.col("month").dt.year() == year,
+        *[pl.col(c).is_not_null() for c in need], pl.col("distance_ok"),
+        pl.col("distance_miles").is_null() | (pl.col("distance_miles") >= 0), pl.col("month").dt.year() == year,
         *[pl.col(c) >= 0 for c in ("departures_scheduled", "departures_performed", "seats", "passengers")],
     ).fill_null(False)
-    return df.filter(ok), df.filter(~ok), raw.height
+    return df.filter(ok).drop("distance_ok"), df.filter(~ok).drop("distance_ok"), raw.height
 
 
 def fetch_ontime(store: RawStore, year: int, month: int, refresh: bool = False) -> Artifact:
@@ -142,14 +158,17 @@ def parse_ontime(body: bytes, states: set[str], year: int,
 
     reals = ["dep_delay", "arr_delay", "carrier_delay", "weather_delay", "nas_delay", "security_delay",
              "late_aircraft_delay"]
-    df = keep.with_columns(
+    flags = ["cancelled", "diverted", "dep_del15", "arr_del15"]
+    # The delay flags may be absent (a cancelled flight has none), but one that is present must be 0 or 1.
+    df = keep.with_columns(pl.all_horizontal(
+        [_blank(c) | _flag(c).is_not_null() for c in ("dep_del15", "arr_del15")]).alias("flags_ok")).with_columns(
         pl.col("flight_date").str.to_date("%Y-%m-%d", strict=False), num("origin_id", pl.Int64),
-        num("dest_id", pl.Int64), num("dep_del15", pl.Int16), num("arr_del15", pl.Int16),
-        num("cancelled", pl.Int8).cast(pl.Boolean), num("diverted", pl.Int8).cast(pl.Boolean),
+        num("dest_id", pl.Int64),
+        *[_flag(c).cast(pl.Boolean if c in ("cancelled", "diverted") else pl.Int16).alias(c) for c in flags],
         *[num(c, pl.Float64) for c in reals])
     key = ["flight_date", "carrier", "flight_number", "origin_id", "dest_id", "crs_dep_time"]
     ok = pl.all_horizontal(
-        *[pl.col(c).is_not_null() for c in [*key, "cancelled", "diverted"]],
+        *[pl.col(c).is_not_null() for c in [*key, "cancelled", "diverted"]], pl.col("flags_ok"),
         pl.col("flight_date").dt.year() == year, pl.col("flight_date").dt.month() == month,
     ).fill_null(False) & ~pl.struct(key).is_duplicated()
-    return df.filter(ok), df.filter(~ok), raw.height
+    return df.filter(ok).drop("flags_ok"), df.filter(~ok).drop("flags_ok"), raw.height

@@ -252,7 +252,7 @@ class RunStore:
     def session_runs(self, session_id: UUID) -> list[dict]:
         with self._engine.connect() as c:
             rows = c.execute(text(f"SELECT {RUN} FROM agent.run WHERE session_id = :s "
-                                  "ORDER BY started_at, run_id"), {"s": session_id})
+                                  "ORDER BY request_order"), {"s": session_id})
             return [dict(r._mapping) for r in rows]
 
     def events_after(self, run_id: UUID, sequence: int) -> list[dict]:
