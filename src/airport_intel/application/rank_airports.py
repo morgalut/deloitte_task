@@ -259,7 +259,8 @@ def _usd(v: Decimal) -> str:
 def _why_first(row: dict) -> str:
     """Where the leader's points come from, largest first."""
     parts = sorted(SCREEN_V1.indicators, key=lambda i: row[f"points_{i.key}"], reverse=True)
-    listed = ", ".join(f"{i.label.lower().replace('faa', 'FAA')} {row[f'points_{i.key}']:.1f} of {i.weight * 100:.0f}" for i in parts)
+    listed = ", ".join(f"{i.label.lower().replace('faa', 'FAA')} {row[f'points_{i.key}']:.1f} of {i.weight * 100:.0f}"
+                       for i in parts)
     return f" {row['airport']} ranks first because of these points: {listed}."
 
 
