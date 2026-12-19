@@ -1,13 +1,38 @@
-# Architecture
+# Design and architecture
 
 A chat app that answers airport questions from public data. This page explains how the parts fit together and
-why. Setup and commands are in the [README](../README.md), JSON shapes in [api-contract.md](api-contract.md).
+why: [where AI is used](#where-ai-is-used), [how airports are scored](#scoring-in-short) and the
+[main trade-offs](#main-trade-offs). Setup is in the [README](../README.md), JSON shapes are in
+[api-contract.md](api-contract.md), and the limits of each answer are in
+[feasibility-and-limitations.md](feasibility-and-limitations.md).
 
 ## The main idea
 
 **The model chooses and words; Python calculates.** A language model can state a wrong figure confidently, so it
 never produces one here. It picks an analysis from a fixed list, and later writes a sentence or two about a
 result that already exists. Every figure comes from a query and arithmetic that can be tested and repeated.
+
+## Where AI is used
+
+| Part | Done by |
+|---|---|
+| Understanding the question and follow-ups | Gemini, which fills in a fixed plan |
+| Choosing airports, period and options | Gemini proposes, Python checks or asks back |
+| Downloading, checking and querying data | Python and SQL |
+| Scores, rankings, rates and forecasts | Python, with fixed formulas |
+| The main sentences of an answer, with every figure | Python |
+| One or two sentences on how to read the result | Gemini, checked by Python |
+
+## Scoring in short
+
+New England airports with at least 10,000 departing passengers a year get a score from 0 to 100. Four indicators
+count 25% each: passenger growth, seats filled, FAA forecast growth and delayed departures. Each is scaled between
+fixed bounds. An airport with a missing indicator gets no score, never a zero. Each place is also shown as a
+range, found by doubling one weight at a time.
+
+The score measures **pressure on an airport, not profit**. Profit would need construction costs, revenue and
+terminal capacity, which the public sources here do not contain. The bounds, a worked example and the 2025 result
+are in [scoring-policy.md](scoring-policy.md).
 
 ## One question, step by step
 
