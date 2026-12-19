@@ -50,7 +50,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     app = FastAPI(title="Airport Investment Intelligence", lifespan=lifespan)
     app.state.services = svc
-    app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin], allow_methods=["GET", "POST"],
+    app.add_middleware(CORSMiddleware, allow_origins=settings.frontend_origins, allow_methods=["GET", "POST"],
                        allow_headers=["Content-Type", "Last-Event-ID"])
     errors.install(app)
     for endpoint in ENDPOINTS:

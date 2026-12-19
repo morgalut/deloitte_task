@@ -15,6 +15,9 @@ export class ApiError extends Error {
   }
 }
 
+// Empty when the page and the backend share an address (Docker, development). Set when the page is built.
+const BACKEND = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+
 const UNREACHABLE = 'The server could not be reached.'
 
 function detailOf(body: string): string | null {
@@ -33,7 +36,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   let body: string
   try {
-    response = await fetch(`/api${path}`, init)
+    response = await fetch(`${BACKEND}/api${path}`, init)
     body = await response.text()
   } catch {
     throw new ApiError(null, UNREACHABLE)
@@ -86,7 +89,7 @@ export function followRun(
   let attempts = 0
 
   const open = () => {
-    source = new EventSource(`/api/runs/${id(runId)}/events`)
+    source = new EventSource(`${BACKEND}/api/runs/${id(runId)}/events`)
     source.onopen = () => on.connected(true)
     source.addEventListener('run_event', (message) => {
       let event: RunEvent

@@ -270,6 +270,11 @@ The `https` address is needed because browsers allow the microphone only there; 
 computer is an exception. With an unknown certificate, Android may add a shortcut instead of a full installation.
 On an iPhone, use "Speak" in Safari itself if it does not work from the home screen.
 
+### In the cloud
+
+[docs/deployment.md](docs/deployment.md) explains how to run the page on Firebase Hosting, the backend on Render and
+the database on Supabase.
+
 ### Running the API and page outside Docker
 
 For development. Ports 8000 and 5173 must be free: run `docker compose stop frontend backend` first. Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
@@ -321,7 +326,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 493 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 495 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```

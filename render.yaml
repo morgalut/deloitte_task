@@ -1,0 +1,28 @@
+# Render Blueprint: the backend API. Steps: docs/deployment.md
+services:
+  - type: web
+    name: airport-intelligence-api
+    runtime: docker
+    plan: free
+    region: frankfurt # use the region of the Supabase project; it cannot be changed later
+    branch: main
+    autoDeployTrigger: commit
+    buildFilter:
+      paths: [src/**, scripts/**, migrations/**, data/facts/**, pyproject.toml, uv.lock, alembic.ini, Dockerfile]
+    dockerfilePath: ./Dockerfile
+    dockerCommand: uvicorn airport_intel.main:app --host 0.0.0.0 --port 8000
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      # Render asks for these values once. They are never stored in git.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_READONLY_URL
+        sync: false
+      - key: DATABASE_QUERY_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false

@@ -13,6 +13,7 @@ airport-intelligence/
 ├── pyproject.toml                         # Python dependencies, packaging, pytest and Ruff settings
 ├── uv.lock                                # Locked Python dependencies
 ├── docker-compose.yml                     # Database, one-off setup, backend and frontend
+├── render.yaml                            # Backend service on Render
 ├── Dockerfile                             # Python image for setup and the backend API
 ├── .dockerignore                          # Excludes local secrets, caches and generated build files
 ├── .env.example                           # Example settings for the locally running application
@@ -24,6 +25,7 @@ airport-intelligence/
 │   ├── FOLDER_STRUCTURE.md                # This existing-code folder map
 │   ├── architecture.md                   # Architecture and implementation boundaries
 │   ├── api-contract.md                   # API request/response contracts
+│   ├── deployment.md                      # Running in the cloud: Firebase, Render, Supabase
 │   ├── scoring-policy.md                 # Existing screening policy and assumptions
 │   └── feasibility-and-limitations.md    # Evidence gaps and limits of investment conclusions
 │
@@ -144,6 +146,7 @@ airport-intelligence/
 │   ├── playwright.config.ts              # Browser-test configuration
 │   ├── Dockerfile                        # Builds the page and serves it with nginx
 │   ├── nginx.conf                        # Page files, and /api passed to the backend
+│   ├── firebase.json                     # Page on Firebase Hosting
 │   ├── certificate.sh                    # Makes the https certificate when the container starts
 │   ├── .dockerignore                     # Files kept out of the image
 │   ├── .oxlintrc.json                     # Frontend lint configuration

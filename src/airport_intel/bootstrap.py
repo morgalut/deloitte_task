@@ -13,7 +13,7 @@ from threading import BoundedSemaphore, Condition, Lock
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine, event
 
 from airport_intel.agent.graph import build_graph
 from airport_intel.agent.llm import BoundedLLM, Limits
@@ -186,15 +186,26 @@ class Services:
                 log.warning("langfuse: could not flush traces at shutdown")
 
 
+def _engine(url: str, *, timeout_ms: int, read_only: bool) -> Engine:
+    engine = create_engine(url, pool_size=3, max_overflow=2, pool_pre_ping=True, pool_timeout=10,
+                           connect_args={"connect_timeout": 5})
+
+    # Set with SQL and not as a startup option: a connection pooler such as Supabase's may drop those.
+    @event.listens_for(engine, "connect")
+    def limits(connection, _) -> None:
+        connection.execute(f"SET statement_timeout = {timeout_ms}")
+        connection.execute(f"SET default_transaction_read_only = {'on' if read_only else 'off'}")
+        connection.commit()
+
+    return engine
+
+
 def build_services(settings: Settings) -> Services:
-    connect = {"connect_timeout": 5, "options": "-c statement_timeout=15000"}
-    engine = create_engine(settings.database_url, pool_pre_ping=True, pool_timeout=10, connect_args=connect)
+    engine = _engine(settings.database_url, timeout_ms=15000, read_only=False)
     # Analytics reads use the airport_reader role (SELECT only, migration 0004); read-only stays on as well.
-    reader = create_engine(settings.database_readonly_url, pool_pre_ping=True, pool_timeout=10, connect_args={
-        **connect, "options": connect["options"] + " -c default_transaction_read_only=on"})
+    reader = _engine(settings.database_readonly_url, timeout_ms=15000, read_only=True)
     # Structured queries use airport_query, which can read three views and nothing else (migration 0007).
-    query = create_engine(settings.database_query_url, pool_pre_ping=True, pool_timeout=10, connect_args={
-        **connect, "options": "-c statement_timeout=3000 -c default_transaction_read_only=on"})
+    query = _engine(settings.database_query_url, timeout_ms=3000, read_only=True)
     llms = []
     if settings.gemini_api_key:
         models = dict.fromkeys(m for m in (settings.gemini_model, settings.gemini_fallback_model) if m)
