@@ -45,6 +45,8 @@ def code_version() -> str:
     digest = hashlib.sha256()
     for f in sorted(root.rglob("*.py")):
         digest.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes())
+    # The CLI selects candidates and training defaults too; changes here must invalidate stored forecasts.
+    digest.update(b"scripts/forecast.py\0" + Path(__file__).read_bytes())
     return f"forecasting-{digest.hexdigest()[:12]}"
 
 

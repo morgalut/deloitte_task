@@ -173,12 +173,88 @@ Checked against independent measurements (`tests/integration/`):
 
 ## Run it locally
 
+### Automatic Docker setup
+
+Docker runs **PostgreSQL and the setup scripts only**. From the repository directory:
+
+```bash
+docker compose up --build -d
+```
+
+Docker needs no local Python installation for database preparation. The API and frontend run locally
+using [uv](https://docs.astral.sh/uv/) and Node 22. Docker setup does not need `.env` or Gemini credentials;
+it uses the internal database address and the development credentials that match `.env.example`.
+PostgreSQL is exposed locally on `127.0.0.1:5440`.
+
+Startup runs in this order:
+
+1. `postgres` starts and passes its readiness check.
+2. The one-off `setup` service applies migrations and creates the reader/query roles.
+3. If no current snapshot exists, setup runs ingestion for **2025** (including 2024 comparison traffic).
+   Downloads themselves check source availability and use the existing retry/validation logic. There is
+   no separate website preflight that could prevent use of a valid cache.
+4. Setup publishes the SFO passenger forecast if the snapshot has no published forecast for the current
+   forecasting code (including the CLI's model choices and defaults). Otherwise, it reuses the existing forecast.
+5. Setup exits. Start the local API and frontend after confirming setup succeeded.
+
+First startup needs internet access for image/package builds and any uncached public data, and can take
+several minutes or longer for downloads and forecast backtesting. An exited `setup` container with code
+**0** is expected. On later starts, an existing snapshot and matching forecast avoid downloads and model
+fitting. Check that setup exited with code 0 before using the local application. Inspect and retry failures:
+
+```bash
+docker compose logs -f setup
+docker compose ps -a
+docker compose up -d
+```
+
+After setup succeeds, prepare the local application:
+
+```bash
+cp .env.example .env   # first setup only; set GEMINI_API_KEY for free-text questions
+uv sync
+```
+
+Start the API and frontend in separate terminals:
+
+```bash
+uv run uvicorn airport_intel.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+Open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
+Without a Gemini key, direct calculation requests still work; the Anchorage example uses that path
+automatically. Other free-text questions require a key.
+
+Database rows and raw downloads are retained in separate named volumes, `pgdata` and `rawdata`.
+`docker compose down` preserves both. **`docker compose down -v` deletes both.**
+There is no scheduled data refresh. To explicitly update the data and prepare its forecast:
+
+```bash
+docker compose run --rm setup python -m scripts.setup --refresh
+```
+
+To reprocess cached files without forcing new downloads, replace `--refresh` with `--ingest`.
+To change the traffic year, include `--ingest --year 2026` (only when all required months are available).
+`--year` alone controls a missing-snapshot load; it does not replace an existing snapshot.
+The setup lock serializes concurrent setup jobs. A failed required download preserves the previous
+snapshot; NOAA metadata remains optional. Refreshing does not stop an already running API.
+
+For a statistics-only installation, override the `setup` command in a Compose override file to
+`["python", "-m", "scripts.setup", "--skip-forecast"]`. Forecast generation is required by the default
+setup configuration, so a forecast publication failure otherwise causes setup to exit unsuccessfully.
+
+### Running individual components outside Docker
+
 Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
 
 ```bash
 cd airport-intelligence
 cp .env.example .env              # then add GEMINI_API_KEY (optional: the example questions work without it)
-docker compose up -d --wait       # PostgreSQL on 127.0.0.1:5440
+docker compose up -d --wait postgres # PostgreSQL only, on 127.0.0.1:5440
 uv sync                           # Python 3.12 and packages
 uv run alembic upgrade head       # create the tables and the accounts airport_reader and airport_query
 uv run python -m scripts.ingest   # download and load the data: first run about 3 minutes, then about 2 seconds
