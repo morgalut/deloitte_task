@@ -3,7 +3,7 @@ import psycopg
 import pytest
 
 from airport_intel.config import Settings
-from airport_intel.infrastructure.database.ingest import run
+from airport_intel.infrastructure.database.ingest import PARSER_VERSION, run
 from airport_intel.infrastructure.providers.bts import STATE_NAMES
 from airport_intel.infrastructure.providers.http import RawStore
 
@@ -42,6 +42,13 @@ def test_ingesting_again_changes_nothing(dsn, snapshot):
     store = RawStore(Settings().raw_dir)
     if not store.latest("BTS_T100", "AK-2025"):
         pytest.skip("raw files are not cached on this machine")
+    # run() publishes. If this loader has not produced the current snapshot, it would replace it with a new one.
+    with psycopg.connect(dsn) as c:
+        old = c.execute("""SELECT count(*) FROM raw.ingest_run JOIN analytics.snapshot_ingest USING (ingest_id)
+            WHERE snapshot_id = %s AND split_part(partition_key, '@', 2) <> %s""",
+                        (snapshot, PARSER_VERSION)).fetchone()[0]
+    if old:
+        pytest.skip("the current snapshot is from an older loader: run `uv run python -m scripts.ingest`")
     sid, created, loads = run(dsn, store, list(STATE_NAMES), 2025, range(1, 13), False, log=lambda m: None)
     assert (str(sid), created) == (snapshot, False)
     assert all(x.reused for x in loads)
