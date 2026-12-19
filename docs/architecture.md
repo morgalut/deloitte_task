@@ -25,14 +25,20 @@ result that already exists. Every figure comes from a query and arithmetic that 
 
 ## Scoring in short
 
-New England airports with at least 10,000 departing passengers a year get a score from 0 to 100. Four indicators
+Airports with at least 10,000 departing passengers a year get a score from 0 to 100. Four indicators
 count 25% each: passenger growth, seats filled, FAA forecast growth and delayed departures. Each is scaled between
 fixed bounds. An airport with a missing indicator gets no score, never a zero. Each place is also shown as a
 range, found by doubling one weight at a time.
 
 The score measures **pressure on an airport, not profit**. Profit would need construction costs, revenue and
-terminal capacity, which the public sources here do not contain. The bounds, a worked example and the 2025 result
-are in [scoring-policy.md](scoring-policy.md).
+terminal capacity, which the public sources here do not contain.
+
+Next to the score, and never mixed with it, is a **scenario: how large a project the airport fees of extra
+passengers could repay**. It uses the FAA forecast and four assumptions the analyst can change. It gives an upper
+limit to compare with a real project cost.
+
+California, Alaska or all loaded states can be ranked in the same way. The bounds, worked examples and the 2025
+result are in [scoring-policy.md](scoring-policy.md).
 
 ## One question, step by step
 
@@ -83,6 +89,8 @@ Dependencies point inwards only, and `tests/unit/test_architecture.py` checks it
   `raw.quarantine`; it is neither repaired nor dropped silently.
 - **State filters are part of the identity.** On-Time files are cut down to the loaded states, and that list is
   stored with the file. Data loaded for some states never counts as coverage for another.
+- **What a snapshot does not cover.** Airport names and the hand-checked legal limits are shared by all snapshots,
+  so a later load can change them in an old answer that is run again.
 
 ## Query tables
 
@@ -98,8 +106,8 @@ The last point holds even if the first three had a bug.
 
 ## Forecast
 
-Models are fitted offline by `scripts/forecast.py`, which backtests them, picks the best and publishes the
-result. The chat only reads it, so a question never waits for a model to be fitted and everyone sees the same
+Models are fitted offline by `scripts/forecast.py`, which backtests them, chooses one and publishes the
+result. The most accurate model wins, unless a simpler one is within half a percentage point. The chat only reads it, so a question never waits for a model to be fitted and everyone sees the same
 forecast.
 
 ## Running and failing
@@ -129,4 +137,6 @@ forecast.
 | Fixed analyses and a query registry | Figures can be trusted and tested | Some reasonable questions get "not supported" |
 | No figures in the model's text | It cannot contradict the table | The wording is plain |
 | PostgreSQL for data, runs and events | One system to run | Not meant for very large data |
+| Fee scenario instead of a profit figure | Speaks to the investment question without invented costs | It is not a return on investment |
+| Voice in the browser only | No audio passes through this app | Depends on the browser, and some use their own online service |
 | Forecasts published offline | Fast and repeatable | Someone must run the script after new data |

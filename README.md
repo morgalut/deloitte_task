@@ -10,7 +10,7 @@ It answers six kinds of question:
 |---|---|
 | What is the percentage of long haul flights out of Anchorage airport? | Share of departures flying 3,000+ miles, for passenger, cargo and all services, with 2,500 and 3,500 mile alternatives |
 | Compare LA and Santa Ana airport congestion levels. | Delay and cancellation rates over the same period and definitions, plus legal traffic limits |
-| Which airports in New England are strong candidates for terminal expansion? | A pressure screening score per airport, how it is built, and which evidence is missing |
+| Which airports in New England are strong candidates for terminal expansion? | A pressure screening score per airport, how it is built, which evidence is missing, and how large a project the fees of extra passengers could repay. Also for California, Alaska or all loaded states |
 | What is the unmet flight demand in SFO airport and why? | Scheduled flights not flown, seats filled, reported delay causes, and why latent demand cannot be measured |
 | Forecast SFO passengers for the next 12 months. | Monthly passengers with an 80% range, the model chosen by backtesting, and its past error. SFO only |
 | Which New England airports had the highest share of delayed departures? | A table of traffic, routes or delays by airport, state, month or destination, for named airports, a state or a region |
@@ -20,6 +20,9 @@ Follow-up questions keep the context, for example "what about 2500 miles?" or "s
 Answers show the main table and chart, plus extra tables where they help, each with its own title: for
 example SNA's legal passenger caps, the New England airports that could not be fully scored, or SFO's
 reported delay causes and cancellation reasons.
+
+**Voice:** "Speak" writes your words into the question box so you can check them before sending. "Read aloud" reads
+an answer. Both use the browser's own features and are hidden where it has none.
 
 More detail: [architecture](docs/architecture.md), [scoring policy](docs/scoring-policy.md),
 [feasibility and limitations](docs/feasibility-and-limitations.md), [API contract](docs/api-contract.md).
@@ -125,7 +128,7 @@ a fixed list: a subject (traffic, routes or delays), one or two dimensions, up t
 number of rows. Python turns them into one SQL query; free-form SQL is never accepted, and values are always bound
 as parameters. Each rate is shown next to the count behind it. A period must lie within one calendar year.
 
-### New England screening score (`screen-v1`)
+### Screening score (`screen-v1`)
 
 Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
 
@@ -142,6 +145,11 @@ Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
   ranking (growth and seats filled, 50% each) covers every eligible airport.
 - "Rank range" shows the best and worst rank when each indicator in turn gets double weight.
 - These bounds and weights are engineering assumptions, not industry standards.
+
+**Project size that fees could repay (`fee-v1`).** A separate scenario next to the score: the passengers the FAA
+expects to be added, times an airport fee ($4.50, the legal maximum), over 20 years at 5% interest. All values can
+be changed below the ranking or in chat ("use a $3 fee and 15 years"). It is not profit: construction cost and other
+airport income are not public data. See the [scoring policy](docs/scoring-policy.md).
 
 ## Data
 
@@ -298,7 +306,7 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 446 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 484 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
 uv run ruff check src tests scripts migrations   # code style
 ```
@@ -310,7 +318,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 22 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 28 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -332,9 +340,11 @@ a Chromium you already have, set its path: `CHROMIUM_PATH=/path/to/chrome npm ru
 | `tests/unit/test_query.py`, `tests/integration/test_query_views.py` | Query tables: allowed names only, SQL, wording, match with the other analyses, `airport_query` rights |
 | `tests/integration/test_state_scope.py` | Data loaded for some states does not count as coverage for others |
 | `tests/unit/test_run_recovery.py`, `tests/integration/test_session_order.py` | Saving answers after a database failure, order of follow-ups |
+| `tests/unit/test_investment.py` | Project size from passenger fees: hand-checked sums, limits, missing years, score unchanged |
 | `tests/unit/test_architecture.py` | Layers only import inwards |
 | `frontend/e2e/chat.spec.ts` | Chat page with test fixtures: answers, threshold change, errors, reload, 360 px width |
-| `frontend/e2e/sections.spec.ts` | Extra result tables (limits, second ranking, unscored airports): headings, notes, formatting, 360 px width |
+| `frontend/e2e/voice.spec.ts` | Speaking a question and reading an answer aloud, with simulated speech; a browser without it |
+| `frontend/e2e/sections.spec.ts` | Extra result tables (limits, second ranking, unscored airports), the fee assumptions form, 360 px width |
 | `frontend/e2e/forecast-format.spec.ts` | Number formatting in forecast answers |
 
 ## Test the API with curl

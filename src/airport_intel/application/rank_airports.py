@@ -256,13 +256,17 @@ def _usd(v: Decimal) -> str:
     return "less than $0.1 million" if v else "$0"
 
 
-def _project_summary(top: list[Airport], sizes: dict[int, Repayable | None], inputs: Investment) -> str:
+def _project_summary(top: list[Airport], eligible: list[Airport], sizes: dict[int, Repayable | None],
+                     inputs: Investment) -> str:
     known = [f"{_usd(r.amounts['middle'])} at {a.code}" for a in top if (r := sizes[a.airport_id])]
     if not known:
         return ""
+    most, largest = max(((r.amounts["middle"], a) for a in eligible if (r := sizes[a.airport_id])),
+                        key=lambda x: x[0])
+    lead = "" if largest in top or not most else f" The largest amount was {_usd(most)} at {name(largest)}."
     return (f" If the passengers the FAA expects to be added each paid a ${inputs.fee_usd:.2f} airport fee, "
-            f"{inputs.years} years of those fees could repay a project of about {', '.join(known)}. This is a "
-            "scenario, not profit.")
+            f"{inputs.years} years of those fees could repay a project of about {', '.join(known)}.{lead} This "
+            "is a scenario, not profit.")
 
 
 # 5. Presentation -----------------------------------------------------------------------------------------
@@ -341,7 +345,10 @@ def _build_result(repo: AnalyticsRepository, snapshot_id: UUID, region: str, yea
                                   f"fee_funded_project_{a.code}"))
 
     summary = _summary(region, year, len(eligible), full, reduced, by_id, top)
-    summary += _project_summary(top, sizes, investment)
+    summary += _project_summary(top, eligible, sizes, investment)
+    if region == ALL_LOADED:
+        summary = (f"This covers the {len(coverage.states)} loaded states ({', '.join(coverage.states)}), not the "
+                   "whole United States. ") + summary
     if coverage.missing:
         summary = (f"Coverage is incomplete: no BTS T-100 traffic is loaded for {coverage.gap_text()}, so only "
                    f"{', '.join(coverage.covered_states)} airports are ranked. " + summary)

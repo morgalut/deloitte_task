@@ -6,7 +6,7 @@ What each answer can support, what it cannot, and what was left out on purpose.
 
 | Question | Answered with public data? | What is missing |
 |---|---|---|
-| Expansion candidates in New England | Partly. Pressure signals can be ranked | Terminal capacity, costs and plans, so feasibility stays open |
+| Expansion candidates in New England | Partly. Pressure can be ranked, and the project size that fees could repay can be estimated | Terminal capacity, costs and plans, so feasibility stays open |
 | Congestion at LAX and SNA | Yes, as operations: delays and cancellations | Crowding inside terminals is not measured |
 | Long-haul share at Anchorage | Yes | There is no official definition of long-haul; 3,000 miles is an assumption, and other cut-offs are shown |
 | Unmet demand at SFO | No, only related signals | Trips never booked leave no record; see below |
@@ -36,6 +36,13 @@ The app says this instead of giving an invented number.
 **Coverage:** the six New England states, Alaska and California. Traffic covers 2024 and 2025, delays 2025 only.
 The page lists this under "Which data is loaded".
 
+## Limits of the project size scenario
+
+- It covers passenger fees only. Rent, parking, shops and construction cost are not in the loaded data.
+- It relies on the FAA forecast for up to 30 years. Such long forecasts are uncertain, which is why three cases are
+  shown.
+- It takes every extra passenger to depend on the project, and every one to pay the fee. Both are optimistic.
+
 ## Limits of the forecast
 
 - It covers SFO only: no other airport here has a long monthly history.
@@ -49,6 +56,8 @@ The page lists this under "Which data is loaded".
 - A question must fit one of the analyses, and one period within a calendar year.
 - The check of the model's wording uses word rules. It can miss a comparison that names no airport.
 - Gemini can be overloaded or reach its rate limit. The example questions then still work.
+- Voice uses the browser's own features. Where they are missing, the buttons are hidden. Some browsers send speech
+  to their own online service.
 - There are no user accounts, so it should not be exposed to a network as it is.
 
 ## Left out on purpose
@@ -56,11 +65,11 @@ The page lists this under "Which data is loaded".
 | Not built | Why |
 |---|---|
 | Free-form SQL from the model | A wrong query gives a believable wrong answer; fixed query tables replace it |
-| Return on investment | No cost or revenue data; any figure would be invented |
+| Return on investment | No cost or income data; any figure would be invented. The project size that passenger fees could repay is shown instead, as a scenario |
 | Simulation of terminals or runways | Needs capacity and schedule data that is not public |
 | Reading documents automatically | The few legal limits are safer when quoted and checked by hand |
-| More complex forecast models | With this little history, simple models are hard to beat and easier to explain |
-| Voice input | Not needed for the questions |
+| More complex forecast models | With this little history, simple models are hard to beat and easier to explain. A median of the models is written and tested, but is not a candidate |
+| Live data while answering | Every figure comes from one fixed snapshot, so an answer can be checked later |
 
 ## Still open
 

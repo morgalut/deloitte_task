@@ -379,6 +379,9 @@ section[aria-labelledby='empty-title'] h3 {
 }
 
 .read-aloud {
+  /* Its parent stretches its children across the page. */
+  justify-self: start;
+  align-self: flex-start;
   margin-top: 0.5rem;
 }
 
@@ -530,7 +533,8 @@ td {
   min-width: 6rem;
   max-width: 28rem;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Unlike "anywhere", this keeps the column wide enough for its longest word. */
+  overflow-wrap: break-word;
 }
 
 .section-list td {

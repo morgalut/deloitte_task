@@ -81,6 +81,9 @@ def test_other_regions_use_the_same_score(repo, snapshot, region, first, count):
     assert len(r.metrics) <= 36  # a wide ranking does not flood the key figures
     sizes = r.sections[2].table.rows
     assert [x["airport"] for x in sizes if x["cap"] == "Legal passenger cap"] == (["SNA"] if region != "AK" else [])
+    assert ("not the whole United States" in r.summary) == (region == "United States")
+    if region == "United States":
+        assert "The largest amount was $526.2 million at Los Angeles International (LAX)" in r.summary
     assert any("not the whole United States" in x for x in r.limitations) == (region == "United States")
 
 

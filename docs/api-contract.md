@@ -20,6 +20,11 @@ Other tools: `compare` `{"airports": ["LAX", "SNA"], "year": 2025}`, `rank`
 `forecast` `{"airport": "SFO", "horizon": 12}`.
 `query` `{"subject": "routes", "dimensions": ["destination"], "metrics": ["passengers"], "airports": ["ANC"],
 "year": 2025, "limit": 5}`.
+`rank` takes a region ("New England"), a loaded state by name or code, or "all loaded states", and optional
+`investment` `{"fee_usd": 4.5, "years": 20, "interest_percent": 5, "growth_percent": 100}` (these are the
+defaults; limits: up to 4.5, 5-30, 0-15, 10-150). A value outside the limits gives a `clarification` answer. The
+assumptions used are in `scope.parameters`, the amounts in the section "Project size that extra passenger fees
+could repay", in US dollars. They never change the score.
 `threshold_miles` is 1-12000. `horizon` is 1-12 months (default 12).
 
 `query` builds a table from fixed names, never from SQL:
