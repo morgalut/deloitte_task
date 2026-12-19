@@ -4,7 +4,7 @@ The page goes to **Firebase Hosting** (Google), the backend to **Render** and th
 on its free plan.
 
 ```text
-Browser ── page ──────────> Firebase Hosting (https://PROJECT.web.app)
+Browser ── page ──────────> Firebase Hosting (https://SITE_ID.web.app)
    └───── /api questions ─> Render (https://....onrender.com) ── session pooler ─> Supabase (Postgres)
 ```
 
@@ -21,8 +21,18 @@ You need this repository with `uv sync` done, Node 22, and accounts at Supabase,
 
 ## 1. Choose the names and passwords
 
-1. In the [Firebase console](https://console.firebase.google.com), create a project. Google Analytics is not
-   needed. Note its **project ID**, for example `airport-intel-1234`.
+1. In the [Firebase console](https://console.firebase.google.com), create a project or choose one, and note its
+   **project ID**. Google Analytics and the Firebase code for web apps are not needed.
+   **A project may already show a website.** To leave it alone, give this app a site of its own. Its ID becomes the
+   address and must be unused worldwide:
+
+```bash
+npx firebase-tools login
+npx firebase-tools hosting:sites:create SITE_ID --project PROJECT_ID
+```
+
+   Write the same ID as `site` in `frontend/firebase.json`, now `airport-intelligence-app`. Deployments then go only
+   to that site.
 2. Make three passwords and store them in a password manager. They contain only letters and digits, so they are
    safe inside a database address:
 
@@ -78,7 +88,7 @@ select pg_size_pretty(sum(pg_database_size(datname))) from pg_database;
 | `DATABASE_READONLY_URL` | `postgresql+psycopg://airport_reader.PROJECT_REF:READER_PASSWORD@POOLER_HOST:5432/postgres?sslmode=require` |
 | `DATABASE_QUERY_URL` | `postgresql+psycopg://airport_query.PROJECT_REF:QUERY_PASSWORD@POOLER_HOST:5432/postgres?sslmode=require` |
 | `GEMINI_API_KEY` | The separate Gemini key |
-| `FRONTEND_ORIGIN` | `https://PROJECT_ID.web.app,https://PROJECT_ID.firebaseapp.com` |
+| `FRONTEND_ORIGIN` | `https://SITE_ID.web.app,https://SITE_ID.firebaseapp.com` |
 
    The `+psycopg` and the `.PROJECT_REF` after each account name are required.
 3. Choose **Apply** and wait for the build. Copy the address of the service from its page. Then check it:
@@ -99,11 +109,10 @@ cd frontend
 echo 'VITE_API_URL=https://YOUR-SERVICE.onrender.com' > .env.production.local   # not in git
 npm ci
 npm run build
-npx firebase-tools login
 npx firebase-tools deploy --only hosting --project PROJECT_ID
 ```
 
-Open `https://PROJECT_ID.web.app` and try an example question, then a typed one. The address uses HTTPS, so the
+Open `https://SITE_ID.web.app` and try an example question, then a typed one. The address uses HTTPS, so the
 microphone also works on phones, and the page can be installed as an app.
 
 Remove `.env.production.local` before you build the page for Docker by hand. The Docker image itself ignores it.
