@@ -4,7 +4,7 @@ A chat app for an airport investment analyst. It answers questions about US airp
 data and shows, for every answer, the airports and period covered, the assumptions, the limitations and the
 sources.
 
-It answers four kinds of question:
+It answers five kinds of question:
 
 | Example question | What the app calculates |
 |---|---|
@@ -12,6 +12,7 @@ It answers four kinds of question:
 | Compare LA and Santa Ana airport congestion levels. | Delay and cancellation rates over the same period and definitions, plus legal traffic limits |
 | Which airports in New England are strong candidates for terminal expansion? | A pressure screening score per airport, how it is built, and which evidence is missing |
 | What is the unmet flight demand in SFO airport and why? | Scheduled flights not flown, seats filled, reported delay causes, and why latent demand cannot be measured |
+| Forecast SFO passengers for the next 12 months. | Monthly passengers with an 80% range, the model chosen by backtesting, and its past error. SFO only |
 
 Follow-up questions keep the context, for example "what about 2500 miles?" or "same period, add BOS".
 
@@ -30,19 +31,24 @@ flowchart LR
   Calc --> DB[("PostgreSQL snapshot")]
   Agent -->|3. word the answer| LLM
   Ingest["scripts/ingest.py"] -->|download, check, load| DB
+  Forecast["scripts/forecast.py"] -->|backtest, publish| DB
   Sources["BTS, FAA, DataSF, NOAA"] --> Ingest
 ```
 
 **The AI never calculates.** Gemini only does two things:
-1. It turns the question into a small fixed plan: kind of question, airports, year, distance threshold.
+1. It turns the question into a small fixed plan: kind of question, airports, period, distance threshold,
+   forecast length.
 2. It writes one or two sentences explaining a result that has already been calculated.
 
 Every number comes from Python code reading the database. The answer is the calculated summary, followed by
 the model's explanation. A checker rejects the explanation if it contains a figure (also in words, such as
 "three quarters"), a trend ("rose", "declined"), a ranking ("highest", "the majority"), a cause ("because",
 "due to"), or a comparison word next to an airport or value from the result ("ANC is higher than ..."). The
-model gets one retry; after that the page shows the calculated summary only and says why. Without a Gemini
-key, or when Gemini is unavailable, the example questions still work.
+model gets one retry; after that the page shows the calculated summary only and says why.
+
+**Without Gemini** (no key, or the service is down) typed questions cannot be understood. In the page, the
+Anchorage example and the distance control still work. Every analysis can still be run through the API with a
+`tool_request`, see [Test the API with curl](#test-the-api-with-curl).
 
 **Model calls are bounded.** The main model gets 4 seconds per call, then the fallback model gets up to 8;
 all calls of one question share 28 seconds. A call that runs out of time is cut off, network connection
@@ -53,9 +59,10 @@ included. Each call writes a log line, and is recorded in Langfuse when its keys
 09:40:53 INFO    airport_intel.agent.llm  llm call completed stage=plan model=gemini-3.5-flash-lite schema=Plan after=0.84s input_tokens=448 output_tokens=91
 ```
 
-**Two database accounts.** Calculations read through `airport_reader`, which can only read the data
+**Three database accounts.** Calculations read through `airport_reader`, which can only read the data
 schemas (`raw`, `core`, `knowledge`, `analytics`) and cannot write anything or read conversations. The
-owner account `airport` is used for migrations, the ingest, and saving runs and events.
+owner account `airport` is used for migrations, the ingest, publishing forecasts, and saving runs and events.
+`airport_query` is for the query tables below: it can read three views, nothing else, for at most 3 seconds.
 
 **Several servers can share one database.** Each server sends a heartbeat every 15 seconds. At startup, and
 on every heartbeat, a server marks as failed only unfinished runs whose server has been silent for 2 minutes.
@@ -76,7 +83,7 @@ If the server exits before recovery, the existing dead-owner cleanup marks the u
 | Folder | Contains |
 |---|---|
 | `src/airport_intel/domain/` | Data shapes, metric arithmetic, scoring policies. No outside libraries. |
-| `src/airport_intel/application/` | The four analyses: `long_haul.py`, `compare_airports.py`, `rank_airports.py`, `demand_analysis.py` |
+| `src/airport_intel/application/` | The analyses: `long_haul.py`, `compare_airports.py`, `rank_airports.py`, `demand_analysis.py`, `forecast_view.py`; the models and backtest in `forecasting/`; query tables in `query.py` |
 | `src/airport_intel/infrastructure/` | Source downloads, PostgreSQL queries, Gemini adapter and Langfuse tracing, run event store |
 | `src/airport_intel/agent/` | LangGraph workflow, planner, prompts, answer checker |
 | `src/airport_intel/presentation/api/` | One file per API endpoint |
@@ -95,6 +102,24 @@ If the server exits before recovery, the existing dead-owner cleanup marks the u
 - **Latent demand is not estimated.** Public records only show trips that happened; the SFO answer explains
   what data would be needed.
 
+### Passenger forecast
+
+`scripts/forecast.py` forecasts SFO's monthly boarding passengers, the only airport here with a long monthly
+history. It runs offline; the chat only reads the published result and never fits a model.
+
+- Four models are compared: the same month last year (the baseline), last year adjusted for recent growth,
+  the same with month length, weekends and Easter taken out, and STL with exponential smoothing.
+- Each is tested on past months it had not seen. The published model had an average error of 5.0%, against 5.9%
+  for the baseline.
+- It forecasts passengers who flew, not demand. For years ahead, use the FAA forecast.
+- A forecast belongs to one data snapshot. After an ingest that loads new data, run the script again.
+
+### Query tables (not in the chat yet)
+
+`application/query.py` builds flexible tables of traffic, routes and delays from a fixed list of allowed names;
+free-form SQL is never accepted. Values are always bound as parameters, and each rate is shown next to the count
+behind it. The code and its tests are complete, but no question or API request reaches it yet.
+
 ### New England screening score (`screen-v1`)
 
 Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
@@ -109,7 +134,7 @@ Four indicators, 25% each, each scaled to 0–100 between fixed bounds:
 - Airports need at least 10,000 departing passengers a year, the FAA's threshold for a primary airport.
 - The delay rate is used only when delay records cover at least half of an airport's departures.
 - An airport missing any indicator gets no score rather than a score with zeros. A separate two-indicator
-  ranking (growth and seats filled, 50% each) covers every airport.
+  ranking (growth and seats filled, 50% each) covers every eligible airport.
 - "Rank range" shows the best and worst rank when each indicator in turn gets double weight.
 - These bounds and weights are engineering assumptions, not industry standards.
 
@@ -149,9 +174,12 @@ cd airport-intelligence
 cp .env.example .env              # then add GEMINI_API_KEY (optional: the example questions work without it)
 docker compose up -d --wait       # PostgreSQL on 127.0.0.1:5440
 uv sync                           # Python 3.12 and packages
-uv run alembic upgrade head       # create the tables and the read-only account airport_reader
+uv run alembic upgrade head       # create the tables and the accounts airport_reader and airport_query
 uv run python -m scripts.ingest   # download and load the data: first run about 3 minutes, then about 2 seconds
+uv run python scripts/forecast.py # backtest the models and publish the SFO forecast
 ```
+
+Run the last three commands again after updating the code.
 
 Start the API and the chat page in two terminals:
 
@@ -175,7 +203,8 @@ API documentation with a "Try it out" button for every endpoint: http://127.0.0.
 | `GEMINI_CALL_SECONDS`, `GEMINI_FALLBACK_CALL_SECONDS`, `GEMINI_RUN_SECONDS` | Time limits: 4 s per main-model call, 8 s per fallback call, 28 s per question |
 | `DATABASE_URL` | Owner account: migrations, ingest, runs and events |
 | `DATABASE_READONLY_URL` | Read-only account `airport_reader` used by the calculations. For another password, run the migration with `AIRPORT_READER_PASSWORD=...` and use the same one here. |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional tracing. With both keys set, every model call (prompt, reply, model, tokens, time, errors) is sent to Langfuse. Each call is its own entry; they are not yet grouped by question. |
+| `DATABASE_QUERY_URL` | Account `airport_query` for query tables. For another password, run the migration with `AIRPORT_QUERY_PASSWORD=...` and use the same one here. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional tracing. With both keys set, each question becomes one Langfuse trace holding its steps and model calls (prompt, reply, model, tokens, time, errors), grouped by conversation. |
 
 If BTS is down, download the ZIP by hand from the BTS page and import it:
 
@@ -187,9 +216,9 @@ uv run python -m scripts.ingest
 ## Tests
 
 ```bash
-uv run pytest                 # 209 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
+uv run pytest                 # 418 tests: unit and real-data tests (needs PostgreSQL and the ingested data)
 uv run pytest tests/unit      # unit tests only, no database needed
-uv run ruff check src tests   # code style
+uv run ruff check src tests scripts migrations   # code style
 ```
 
 Frontend:
@@ -199,7 +228,7 @@ cd frontend
 npm run build                 # type check and build
 npm run lint
 npx playwright install chromium   # once
-npm run test:e2e              # 19 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
+npm run test:e2e              # 20 browser tests; stop `npm run dev` first (Vite allows one dev server per project)
 ```
 
 The browser tests answer every `/api` call from fixtures, so they need neither the API nor the database. To use
@@ -217,9 +246,14 @@ a Chromium you already have, set its path: `CHROMIUM_PATH=/path/to/chrome npm ru
 | `tests/unit/test_long_haul.py`, `test_statistics.py`, `test_scoring.py` | Formulas, boundaries such as 2,999 / 3,000 / 3,001 miles, missing values |
 | `tests/unit/test_agent.py`, `test_grounding.py`, `test_agent_review_regressions.py` | Planning, follow-ups, model offline, invented numbers rejected, prompt injection |
 | `tests/unit/test_llm_limits.py`, `test_llm_cancel.py`, `test_llm_tracing.py` | Time limits and fallback, cut-off of a server that never answers, Langfuse records and log lines |
+| `tests/unit/test_backtest.py`, `test_forecast_*.py`, `test_stl_ets.py`, `tests/integration/test_forecast_publish.py` | Forecast models, backtest, publishing and the forecast answer |
+| `tests/unit/test_query.py`, `tests/integration/test_query_views.py` | Query tables: allowed names only, SQL, wording, match with the other analyses, `airport_query` rights |
+| `tests/integration/test_state_scope.py` | Data loaded for some states does not count as coverage for others |
+| `tests/unit/test_run_recovery.py`, `tests/integration/test_session_order.py` | Saving answers after a database failure, order of follow-ups |
 | `tests/unit/test_architecture.py` | Layers only import inwards |
 | `frontend/e2e/chat.spec.ts` | Chat page with test fixtures: answers, threshold change, errors, reload, 360 px width |
 | `frontend/e2e/sections.spec.ts` | Extra result tables (limits, second ranking, unscored airports): headings, notes, formatting, 360 px width |
+| `frontend/e2e/forecast-format.spec.ts` | Number formatting in forecast answers |
 
 ## Test the API with curl
 
@@ -269,6 +303,9 @@ curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
 
 curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
   -d '{"message": "SFO demand", "tool_request": {"tool": "demand", "args": {"airport": "SFO", "year": 2025}}}'
+
+curl -X POST $API/api/sessions/$SID/runs -H 'Content-Type: application/json' \
+  -d '{"message": "SFO forecast", "tool_request": {"tool": "forecast", "args": {"airport": "SFO", "horizon": 12}}}'
 ```
 
 Each call returns `{"run_id": ..., "state": "STARTED"}`. Read the result with `curl $API/api/runs/<run_id>`.
@@ -308,8 +345,9 @@ ORDER BY sequence;
 | `raw` | `ingest_run` (one row per downloaded file, with hash), `quarantine` (rejected rows) |
 | `core` | `flight_segment_month`, `flight_ontime`, `airport_passenger_month`, `airport_forecast_annual`, `airport` |
 | `knowledge` | `fact` (hand-checked limits with quote and source) |
-| `analytics` | `snapshot`, `snapshot_ingest` |
-| `agent` | `conversation`, `run` |
+| `analytics` | `snapshot`, `snapshot_ingest`; views `airport_monthly`, `route_monthly`, `delay_monthly` |
+| `forecast` | `run`, `point`, `backtest` |
+| `agent` | `conversation`, `run`, `worker` |
 | `observability` | `run_event` |
 
 ## Known limitations
@@ -324,5 +362,6 @@ ORDER BY sequence;
 - **The explanation checker uses word rules.** It can miss a comparison that names no airport, such as "the
   passenger share is higher than the cargo share".
 - **The DNS lookup** before a model call has no time limit.
-- **Not built yet:** Langfuse traces grouped by question and conversation, forecasting models, and the
-  structured query compiler.
+- **Forecasts exist for SFO only**, because no other airport here has a long monthly history.
+- **Not built yet:** query tables in the chat and API, a page showing which data is loaded, and running every
+  example question in the page without Gemini.
