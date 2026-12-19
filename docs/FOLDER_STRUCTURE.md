@@ -149,6 +149,7 @@ airport-intelligence/
 │   ├── .oxlintrc.json                     # Frontend lint configuration
 │   ├── .gitignore
 │   ├── public/
+│   │   ├── font-licenses.txt             # Licences of the fonts
 │   │   ├── manifest.json                 # Name and icons of the installed app
 │   │   ├── *.png                         # Home-screen icons
 │   │   └── favicon.svg
@@ -164,7 +165,8 @@ airport-intelligence/
 │   │   ├── speech.ts                     # Voice input and reading aloud, in the browser
 │   │   ├── steps.ts                      # Progress-step presentation
 │   │   ├── useRunEvents.ts               # Run-event subscription hook
-│   │   ├── index.css                     # Application styling
+│   │   ├── index.css                     # Light and dark theme, layout and responsive styles
+│   │   ├── fonts/                        # Open-licence fonts, served with the page
 │   │   └── components/
 │   │       ├── Composer.tsx              # Question input
 │   │       ├── EmptyState.tsx            # Initial chat view

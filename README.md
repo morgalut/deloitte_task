@@ -24,6 +24,8 @@ reported delay causes and cancellation reasons.
 **New session:** the button at the top starts an empty conversation, so follow-ups no longer use earlier questions.
 The earlier conversation stays in the database, but the page has no list to reopen it.
 
+**Design:** a light and a dark theme, chosen by the setting of your system or browser.
+
 **Voice:** "Speak" writes your words into the question box so you can check them before sending. "Read aloud" reads
 an answer. Both use the browser's own features and are hidden where it has none.
 

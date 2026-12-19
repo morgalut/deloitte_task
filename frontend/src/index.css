@@ -1,37 +1,110 @@
+/* Light theme after the Pool Money style reference, dark theme after the Sphere one. Fonts are the open
+   substitutes both references name; they are part of the build, so no font server is contacted. */
+@font-face {
+  font-family: 'Archivo Expanded';
+  src: url('./fonts/archivo-expanded.woff2') format('woff2');
+  font-weight: 600 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  src: url('./fonts/cormorant-garamond.woff2') format('woff2');
+  font-weight: 500 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('./fonts/dm-sans.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/plex-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/plex-mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
-  --background: #ffffff;
-  --surface: #f5f6f8;
-  --text: #1b1f24;
-  --muted: #59616b;
-  --border: #d9dde2;
-  --control-border: #7d8691;
-  --accent: #1b5fae;
-  --on-accent: #ffffff;
-  --error: #b3261e;
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --series-3: #00b894;
+  --background: #f9f6f1; /* Paper Cream */
+  --surface: #ffffff;
+  --panel: #ddebfa; /* Hero Sky */
+  --note: #faeeda; /* Soft Peach */
+  --text: #071313; /* Evergreen Ink */
+  --heading: #003439; /* Pool Deep Green */
+  --muted: #413f3f; /* Charcoal */
+  --border: #e0d8cd; /* Sand Line */
+  --panel-border: #b3cadd;
+  --control-border: #6d8587; /* Blue Grey Line, darkened so that a field stands out enough */
+  --accent: #003439;
+  --action: #fffc65; /* Signal Yellow */
+  --on-action: #003439;
+  --error: #c61e1e; /* Ledger Red */
+  --series-1: #319861; /* Pool Green */
+  --series-2: #c2410c;
+  --series-3: #4d5fd0;
 
-  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-display: 'Archivo Expanded', 'Arial Black', sans-serif;
+  --display-weight: 700;
+  --display-leading: 1.08;
+  --display-spacing: -0.02em;
+  --display-scale: 1;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --radius-field: 16px;
+  --radius-card: 24px;
+  --radius-panel: 32px;
+  --radius-hero: 40px;
+  --hero-align: start;
+
+  font: 16px/1.55 'DM Sans', system-ui, sans-serif;
   color: var(--text);
   background: var(--background);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #16181b;
-    --surface: #202327;
-    --text: #e6e8eb;
-    --muted: #a3abb5;
-    --border: #353a41;
-    --control-border: #7b8490;
-    --accent: #7cb3f2;
-    --on-accent: #10151b;
-    --error: #f2938c;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --series-3: #00a888;
+    --background: #0d0e0d; /* Sphere Night */
+    --surface: #161916;
+    --panel: #1f231f; /* Forest Panel */
+    --note: #1f231f;
+    --text: #f9f8f3; /* Bright Ivory */
+    --heading: #f9f8f3;
+    --muted: #a3a8a3; /* Sage Grey, lightened for small text on panels */
+    --border: #414441; /* Moss Edge */
+    --panel-border: #414441;
+    --control-border: #8a8f8a; /* Sage Grey */
+    --accent: #99ff4b; /* Signal Lime */
+    --action: #99ff4b;
+    --on-action: #0d0e0d;
+    --error: #ff9a92;
+    --series-1: #62b52a;
+    --series-2: #3f6fe0;
+    --series-3: #c9487f;
+
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --display-weight: 500;
+    --display-leading: 1;
+    --display-spacing: -0.015em;
+    /* This typeface draws small letters. */
+    --display-scale: 1.3;
+
+    --radius-field: 5px;
+    --radius-card: 8px;
+    --radius-panel: 16px;
+    --radius-hero: 24px;
+    --hero-align: center;
   }
 }
 
@@ -61,22 +134,32 @@ dd {
   margin: 0;
 }
 
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-variant-numeric: lining-nums;
+  line-height: var(--display-leading);
+  letter-spacing: var(--display-spacing);
+  color: var(--heading);
+}
+
 h1 {
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: calc(1.0625rem * var(--display-scale));
 }
 
 h2 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: calc(clamp(1.375rem, 1rem + 1.8vw, 2rem) * var(--display-scale));
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 h3 {
-  margin-bottom: 0.375rem;
-  font-size: 0.9375rem;
+  margin-bottom: 0.75rem;
+  font-size: 1.0625rem;
   font-weight: 600;
+  line-height: 1.35;
+  color: var(--heading);
 }
 
 a {
@@ -94,20 +177,26 @@ button,
 input,
 textarea {
   border: 1px solid var(--control-border);
-  border-radius: 4px;
-  background: var(--background);
+  border-radius: var(--radius-field);
+  background: var(--surface);
 }
 
 button {
   flex: none;
-  min-height: 2.25rem;
-  padding: 0.25rem 0.875rem;
+  min-height: 2.75rem;
+  padding: 0.375rem 1.25rem;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--heading);
+  background: transparent;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  background: var(--surface);
-  border-color: var(--text);
+  background: color-mix(in srgb, var(--heading) 9%, transparent);
+  border-color: var(--heading);
 }
 
 button:disabled {
@@ -117,13 +206,13 @@ button:disabled {
 }
 
 button.primary:not(:disabled) {
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--on-action);
+  background: var(--action);
+  border-color: var(--on-action);
 }
 
 button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+  background: color-mix(in srgb, var(--action) 80%, var(--on-action));
 }
 
 :focus-visible {
@@ -165,7 +254,7 @@ button.primary:hover:not(:disabled) {
 .main,
 .composer {
   width: 100%;
-  max-width: 50rem;
+  max-width: 58rem;
   margin-inline: auto;
   padding-inline: 1rem;
 }
@@ -173,11 +262,10 @@ button.primary:hover:not(:disabled) {
 .header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0 1rem;
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--border);
+  gap: 0.5rem 1rem;
+  padding-block: 1rem;
 }
 
 /* Keeps the button at the right edge, next to the data date. */
@@ -186,6 +274,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .header p {
+  font-family: var(--font-mono);
   font-size: 0.8125rem;
   color: var(--muted);
 }
@@ -194,8 +283,8 @@ button.primary:hover:not(:disabled) {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding-block: 1.25rem 2rem;
+  gap: 1.5rem;
+  padding-block: 0.5rem 4rem;
 }
 
 .composer {
@@ -221,9 +310,9 @@ button.primary:hover:not(:disabled) {
 .composer textarea {
   flex: 1;
   min-width: 0;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   max-height: 9rem;
-  padding: 0.3125rem 0.625rem;
+  padding: 0.5625rem 1rem;
   resize: none;
   field-sizing: content;
 }
@@ -241,10 +330,10 @@ button.primary:hover:not(:disabled) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
+  padding: 1rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--note);
 }
 
 .notice p {
@@ -262,33 +351,58 @@ button.primary:hover:not(:disabled) {
   color: var(--error);
 }
 
-/* Empty state */
+/* Empty state: one large panel with the example questions */
+
+.hero {
+  padding: clamp(1.5rem, 5vw, 4rem);
+  border-radius: var(--radius-hero);
+  background: var(--panel);
+}
+
+.hero h2,
+.hero > p {
+  max-width: 42rem;
+  text-align: var(--hero-align);
+  /* Centres the block only where the text is centred too. */
+  justify-self: var(--hero-align);
+}
+
+.hero {
+  display: grid;
+}
+
+.hero h2 {
+  font-size: calc(clamp(2rem, 1rem + 4.6vw, 3.75rem) * var(--display-scale));
+}
+
+.hero > p {
+  max-width: 34rem;
+  margin-top: 1.25rem;
+  font-size: 1.125rem;
+}
+
+.hero h3 {
+  margin-top: clamp(2rem, 5vw, 3.5rem);
+}
 
 .examples {
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--panel-border);
 }
 
 .examples li {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--panel-border);
 }
 
 .examples button {
   width: 100%;
-  padding: 0.625rem 0;
+  padding: 0.875rem 0;
   border: 0;
   border-radius: 0;
+  font-family: inherit;
+  font-size: 1.0625rem;
   text-align: left;
-  color: var(--accent);
-}
-
-section[aria-labelledby='empty-title'] h2 {
-  margin-bottom: 0.375rem;
-}
-
-section[aria-labelledby='empty-title'] h3 {
-  margin-top: 1.5rem;
 }
 
 /* One question and its answer */
@@ -296,14 +410,19 @@ section[aria-labelledby='empty-title'] h3 {
 .run {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  scroll-margin-top: 1rem;
+  gap: 2.5rem;
+  scroll-margin-top: 1.5rem;
 }
 
 .run + .run {
-  margin-top: 1rem;
-  padding-top: 1.75rem;
+  margin-top: 2.5rem;
+  padding-top: 4rem;
   border-top: 1px solid var(--border);
+}
+
+/* The question, its answer and the notes on it belong together; the evidence follows further down. */
+.run > h2 {
+  margin-bottom: -0.75rem;
 }
 
 .run section {
@@ -319,25 +438,59 @@ section[aria-labelledby='empty-title'] h3 {
 }
 
 .progress {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
   color: var(--muted);
 }
 
+.progress::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--series-1);
+  animation: working 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes working {
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress::before {
+    animation: none;
+  }
+}
+
 .answer-text {
-  font-size: 1.0625rem;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+  font-size: 1.125rem;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .status-note {
-  font-weight: 600;
+  align-self: flex-start;
+  margin-top: -1rem;
+  padding: 0.5rem 1.25rem;
+  border-radius: var(--radius-card);
+  background: var(--note);
+  font-weight: 500;
 }
 
 .scope {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1.5rem;
-  padding-block: 0.625rem;
+  gap: 0.5rem 2rem;
+  padding-block: 1.25rem;
   border-block: 1px solid var(--border);
   font-size: 0.875rem;
 }
@@ -348,6 +501,10 @@ section[aria-labelledby='empty-title'] h3 {
 }
 
 .scope dt {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.7;
   color: var(--muted);
 }
 
@@ -363,8 +520,9 @@ section[aria-labelledby='empty-title'] h3 {
 }
 
 .threshold input {
-  width: 7rem;
-  padding: 0.25rem 0.625rem;
+  width: 8rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -387,7 +545,7 @@ section[aria-labelledby='empty-title'] h3 {
   /* Its parent stretches its children across the page. */
   justify-self: start;
   align-self: flex-start;
-  margin-top: 0.5rem;
+  margin-top: -1.5rem;
 }
 
 .threshold input[aria-invalid='true'] {
@@ -403,7 +561,7 @@ section[aria-labelledby='empty-title'] h3 {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 0 1rem;
-  padding-block: 0.375rem;
+  padding-block: 0.625rem;
   border-top: 1px solid var(--border);
 }
 
@@ -427,7 +585,8 @@ section[aria-labelledby='empty-title'] h3 {
   max-height: 26rem;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
 }
 
 table {
@@ -438,7 +597,7 @@ table {
 
 th,
 td {
-  padding: 0.375rem 0.75rem;
+  padding: 0.5625rem 1rem;
   text-align: left;
   white-space: nowrap;
 }
@@ -448,10 +607,17 @@ td.number {
   text-align: right;
 }
 
+/* The digits of the text font differ in width; here they must line up. */
+td.number {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
 th {
   position: sticky;
   top: 0;
   font-weight: 600;
+  color: var(--heading);
   background: var(--surface);
 }
 
@@ -476,7 +642,7 @@ td {
 }
 
 .coverage {
-  margin-bottom: 1.5rem;
+  font-size: 0.9375rem;
 }
 
 .coverage[open] summary {
@@ -522,7 +688,7 @@ td {
 .section-list {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 2.5rem;
   min-width: 0;
 }
 
@@ -572,11 +738,22 @@ td {
 
 /* Opened from the home screen, the page fills the display: keep clear of the notch and the home bar. */
 .header {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-top: max(1rem, env(safe-area-inset-top));
 }
 
 .composer {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Phones have little room: the header stays on one line and the answer uses the width. */
+@media (max-width: 30rem) {
+  .header p {
+    font-size: 0.75rem;
+  }
+
+  .composer-row button {
+    padding-inline: 0.875rem;
+  }
 }
 
 .header,
