@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from airport_intel.application import query as q
-from airport_intel.application.periods import month_label
+from airport_intel.application.periods import _covers, month_label
 from airport_intel.application.query import SUBJECTS, QueryChoice, QuerySpec, query_table, states_of
 from airport_intel.domain.airport import REGIONS, STATE_NAMES, Airport
 from airport_intel.domain.answer import ToolResult
@@ -184,11 +184,21 @@ def test_default_parameters_may_be_spelled_out():
 
 
 @pytest.mark.parametrize("limit", [0, 51])
-def test_limit_bounds_are_in_the_schema(limit):
-    with pytest.raises(ValidationError):
-        choice(limit=limit)
-    schema = QueryChoice.model_json_schema()["properties"]["limit"]
-    assert (schema["minimum"], schema["maximum"]) == (1, 50)
+def test_limit_bounds_are_advertised_and_explained(limit):
+    with pytest.raises(AnalysisError, match="the limit must be between 1 and 50"):
+        table(FakeRepo(), choice(limit=limit))
+    schema = QueryChoice.model_json_schema()["properties"]["limit"]["anyOf"][0]
+    assert (schema["type"], schema["minimum"], schema["maximum"]) == ("integer", 1, 50)
+
+
+def test_default_limit_shows_every_month():
+    rows = [{"month": date(2025, m, 1), "passengers": m} for m in range(1, 13)]
+    r = table(FakeRepo(rows), choice(dimensions=["month"]))
+    assert len(r.table.rows) == 12 and "more match" not in r.summary
+    assert spec().limit == spec(choice(dimensions=["airport", "month"])).limit == 10
+    assert spec(choice(dimensions=["month"], limit=3)).limit == 3
+    decade = QuerySpec(choice=choice(dimensions=["month"]), states=("CA",), start=date(2015, 1, 1), end_exclusive=END)
+    assert decade.limit == 50
 
 
 @pytest.mark.parametrize("kw,kind", [({}, "line"), ({"sort_by": "month", "descending": False}, "line"),
@@ -206,7 +216,8 @@ def test_query_id_is_canonical():
         (spec(month), spec(choice(dimensions=["month"], sort_by="month", descending=False))),
         (spec(airports=("SFO", "LAX")), spec(airports=("LAX", "SFO"))),
         (spec(states=("CA", "AK")), spec(states=("AK", "CA", "CA"))),
-        (spec(), spec(choice(movement="departure"))),
+        (spec(), spec(choice(movement="departure"))), (spec(), spec(choice(limit=10))),
+        (spec(month), spec(choice(dimensions=["month"], limit=12))),
     ]
     assert all(a.query_id == b.query_id for a, b in same)
     different = [spec(), spec(month), spec(choice(sort_by="passengers", descending=False)), spec(choice(limit=5)),
@@ -276,3 +287,12 @@ def test_names_outside_the_registry_never_reach_sql():
     with pytest.raises(KeyError):
         compile_query(QuerySpec.model_construct(choice=forged, airports=(), states=("CA",), start=START,
                                                 end_exclusive=END), SID)
+
+
+@pytest.mark.parametrize("partition,source,covered", [
+    ({"key": "2025-01", "scope": "AK+CA"}, "BTS_ONTIME", True),
+    ({"key": "2025-01", "scope": "VT"}, "BTS_ONTIME", False),
+    ({"key": "2025-01"}, "BTS_ONTIME", True), ({"key": "CA-2025", "scope": ""}, "BTS_T100", True),
+    ({"key": "AK-2025", "scope": ""}, "BTS_T100", False)])
+def test_only_files_with_the_state_are_offered_as_available(partition, source, covered):
+    assert _covers(partition, source, "CA") is covered

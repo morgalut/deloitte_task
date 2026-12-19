@@ -18,8 +18,11 @@ from airport_intel.domain.metrics import DelayTotals, Movement
 from airport_intel.infrastructure.database.query_compiler import compile_query
 
 IN_SNAPSHOT = "ingest_id IN (SELECT ingest_id FROM analytics.snapshot_ingest WHERE snapshot_id = :sid)"
-# T-100 is downloaded per origin state ("AK-2025"); the other sources are not split by state.
-FOR_STATE = "(source_id <> 'BTS_T100' OR starts_with(partition_key, :state || '-'))"
+# T-100 is downloaded per origin state ("AK-2025"). Other files cover every state, unless the load kept only some
+# and named them after the parser version ("2025-01@p2@AK+CA"). Loads before p2 did not record that.
+FOR_STATE = """(CASE WHEN source_id = 'BTS_T100' THEN starts_with(partition_key, :state || '-')
+                     ELSE split_part(partition_key, '@', 3) = ''
+                          OR :state = ANY(string_to_array(split_part(partition_key, '@', 3), '+')) END)"""
 AIRPORT = "SELECT airport_id, code, name, city, state FROM core.airport"
 
 # source_id -> (title, locator); {key} is the partition, e.g. "AK-2025".

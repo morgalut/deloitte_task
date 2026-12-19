@@ -34,9 +34,8 @@ def _available(repo: AnalyticsRepository, snapshot_id: UUID, source: str, state:
     parts = []
     if str(status.get("snapshot_id")) == str(snapshot_id):
         loaded = status.get("coverage", {}).get("sources", {}).get(source, {})
-        by_state = source == "BTS_T100"
         parts = sorted((p["first"], p["last"]) for p in loaded.get("partitions", [])
-                       if p["first"] and p["last"] and (not by_state or p["key"].startswith(f"{state}-")))
+                       if p["first"] and p["last"] and _covers(p, source, state))
     if not parts:
         return "No other period is available for this airport."
     spans: list[list[date]] = []
@@ -49,6 +48,13 @@ def _available(repo: AnalyticsRepository, snapshot_id: UUID, source: str, state:
     return f"Available: {', '.join(period_label(*s) for s in spans)}."
 
 
+def _covers(partition: dict, source: str, state: str) -> bool:
+    if source == "BTS_T100":
+        return partition["key"].startswith(f"{state}-")
+    scope = partition.get("scope")  # the states kept when loading; blank or absent = not restricted
+    return not scope or state in scope.split("+")
+
+
 def _next_month(d: date) -> date:
     return (d.replace(day=1) + timedelta(days=32)).replace(day=1)
 
@@ -58,13 +64,18 @@ def period_label(start: date, end_exclusive: date) -> str:
     if start.month == 1 and last.month == 12:
         first, final = str(start.year), str(last.year)
     else:
-        first, final = (f"{MONTHS[d.month - 1]} {d.year}" for d in (start, last))
+        first, final = month_name(start), month_name(last)
     return first if first == final else f"{first} to {final}"
 
 
 def month_label(d: date) -> str:
     """'Jan 2025', as every table shows months. For display only: these strings do not sort by date."""
     return f"{MONTHS[d.month - 1][:3]} {d.year}"
+
+
+def month_name(d: date) -> str:
+    """'January 2025', for sentences."""
+    return f"{MONTHS[d.month - 1]} {d.year}"
 
 
 def cell(value: Decimal | None) -> float | None:

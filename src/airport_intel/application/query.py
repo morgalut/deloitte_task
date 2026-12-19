@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -92,7 +92,10 @@ class QueryChoice(Contract):
         default=None, description="One of the metrics, or 'month'. Default: 'month' (oldest first) when the only "
                                   "dimension is 'month'; otherwise the first metric (highest first).")
     descending: bool = Field(default=True, description="Ignored when the default order is 'month'.")
-    limit: int = Field(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT, description=f"Rows to show, 1-{MAX_LIMIT}.")
+    # The bounds are advertised here but checked in QuerySpec, so a wrong limit is explained, not a parse failure.
+    limit: Annotated[int, Field(json_schema_extra={"minimum": 1, "maximum": MAX_LIMIT})] | None = Field(
+        default=None, description=f"Rows to show, 1-{MAX_LIMIT}. Default: {DEFAULT_LIMIT}, or every month when the "
+                                  "only dimension is 'month'.")
     service: ServiceScope = Field(
         default="scheduled_pax", description="Only with subject 'traffic' or 'routes'; leave the default for "
                                              "'delays'.")
@@ -126,6 +129,8 @@ class QuerySpec(Contract):
         unused, only_for = ("service", "traffic and routes") if c.subject == "delays" else ("movement", "delays")
         if getattr(c, unused) != QueryChoice.model_fields[unused].default:
             raise ValueError(f"the {unused} choice applies only to {only_for}, not to {c.subject}")
+        if c.limit is not None and not 1 <= c.limit <= MAX_LIMIT:
+            raise ValueError(f"the limit must be between 1 and {MAX_LIMIT}")
         if self.end_exclusive <= self.start or self.start.day != 1 or self.end_exclusive.day != 1:
             raise ValueError("the period must be whole months")
         return self
@@ -156,13 +161,22 @@ class QuerySpec(Contract):
         return self.choice.descending if self.choice.sort_by or self.sort != "month" else False
 
     @property
+    def limit(self) -> int:
+        if self.choice.limit is not None:
+            return self.choice.limit
+        if self.choice.dimensions == ["month"]:  # a year must not stop in October
+            months = (self.end_exclusive.year - self.start.year) * 12 + self.end_exclusive.month - self.start.month
+            return min(months, MAX_LIMIT)
+        return DEFAULT_LIMIT
+
+    @property
     def query_id(self) -> str:
         """The same for every spelling of the same query. Dimension and metric order shape the table, so they count."""
         c = self.choice
         parameter = "movement" if c.subject == "delays" else "service"
         effective = {
             "subject": c.subject, "dimensions": c.dimensions, "metrics": c.metrics, "sort": self.sort,
-            "descending": self.descending, "limit": c.limit, parameter: getattr(c, parameter),
+            "descending": self.descending, "limit": self.limit, parameter: getattr(c, parameter),
             "airports": sorted({a.strip().upper() for a in self.airports}), "states": sorted(set(self.states)),
             "start": self.start.isoformat(), "end_exclusive": self.end_exclusive.isoformat()}
         payload = json.dumps(effective, sort_keys=True, separators=(",", ":"))
@@ -236,11 +250,11 @@ def query_table(repo: AnalyticsRepository, *, snapshot_id: UUID, choice: QueryCh
         check_months(repo, snapshot_id, source, a, start, end_exclusive)
 
     found = repo.run_query(snapshot_id, spec)
-    rows = [{k: month_label(v) if isinstance(v, date) else v for k, v in r.items()} for r in found[:choice.limit]]
+    rows = [{k: month_label(v) if isinstance(v, date) else v for k, v in r.items()} for r in found[:spec.limit]]
     evidence = dedupe([e for state in witnesses
                        for e in repo.evidence(snapshot_id, source, state, start, end_exclusive)])
     where = ", ".join(spec.airports) or region or "all loaded airports"
-    return _result(spec, rows, more=len(found) > choice.limit, where=where, evidence=evidence)
+    return _result(spec, rows, more=len(found) > spec.limit, where=where, evidence=evidence)
 
 
 def _reason(e: ValueError) -> str:

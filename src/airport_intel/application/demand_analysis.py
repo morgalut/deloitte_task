@@ -6,7 +6,15 @@ from decimal import Decimal
 from uuid import UUID
 
 from airport_intel.application.analytics.statistics import cancellation_rate, scheduled_shortfall, seat_occupancy
-from airport_intel.application.periods import cell, check_months, percent, period_label
+from airport_intel.application.periods import (
+    MONTHS,
+    cell,
+    check_months,
+    month_label,
+    month_name,
+    percent,
+    period_label,
+)
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, facts_section, metric, name
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Section, Table, ToolResult
@@ -62,7 +70,7 @@ def analyze_demand(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_code
         metric(latent, "Unmet (latent) demand"),
     ]
     if peak and peak.seats:
-        metrics.append(metric(seat_occupancy(peak.passengers, peak.seats), f"Seats filled in {peak.month:%B %Y}",
+        metrics.append(metric(seat_occupancy(peak.passengers, peak.seats), f"Seats filled in {month_name(peak.month)}",
                               "peak_month_occupancy"))
 
     causes = repo.delay_minutes_by_cause(snapshot_id, a.airport_id, start, end_exclusive)
@@ -123,7 +131,7 @@ def analyze_demand(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_code
                         service="Scheduled passenger service; delay records of US reporting airlines"),
         metrics=metrics,
         table=Table(rows=[{
-            "month": f"{t.month:%b %Y}", "scheduled": t.us_scheduled, "flown": t.us_performed,
+            "month": month_label(t.month), "scheduled": t.us_scheduled, "flown": t.us_performed,
             "shortfall": t.us_scheduled - t.us_performed, "passengers": t.passengers,
             "occupancy": cell(Decimal(t.passengers) / t.seats) if t.seats else None} for t in months],
             columns=[Column(key="month", label="Month", kind="text"),
@@ -149,7 +157,7 @@ def _summary(a, period, sched, flown, gap, share, occupancy, peak, causes, total
     if occupancy is not None:
         text += f" Departing flights had {percent(occupancy)} of seats filled"
         if peak and peak.seats:
-            text += f", up to {percent(Decimal(peak.passengers) / peak.seats)} in {peak.month:%B}"
+            text += f", up to {percent(Decimal(peak.passengers) / peak.seats)} in {MONTHS[peak.month.month - 1]}"
         text += "."
     if total:
         top = sorted(causes.items(), key=lambda x: -x[1])[:3]

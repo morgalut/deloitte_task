@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from airport_intel.application.periods import percent
+from airport_intel.application.periods import month_label, month_name, percent
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, metric, name
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Section, Table, ToolResult
@@ -92,11 +92,11 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
     by_month = dict(history)
     recent = [(m, v) for m, v in history if m < start][-HISTORY_MONTHS:]
 
-    rows = [{"month": f"{m:%b %Y}", "actual": v, "forecast": None, "lower": None, "upper": None,
+    rows = [{"month": month_label(m), "actual": v, "forecast": None, "lower": None, "upper": None,
              "baseline": None} for m, v in recent]
     for p in points:
         m = _month(p["month"])
-        rows.append({"month": f"{m:%b %Y}", "actual": by_month.get(m), "forecast": round(p["value"]),
+        rows.append({"month": month_label(m), "actual": by_month.get(m), "forecast": round(p["value"]),
                      "lower": None if p.get("lower") is None else round(p["lower"]),
                      "upper": None if p.get("upper") is None else round(p["upper"]),
                      "baseline": None if baseline.get(m) is None else round(baseline[m])})
@@ -119,16 +119,16 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
     cm, sn = bt.get(champion, {}), bt.get(BASELINE, {})
     retro = ["Measured by rolling-origin backtest on revised history; retrospective."]
     first = points[0]
-    caveat_first = [f"{MODEL_NAMES.get(champion, champion)} forecast for {_month(first['month']):%B %Y}."]
+    caveat_first = [f"{MODEL_NAMES.get(champion, champion)} forecast for {month_name(_month(first['month']))}."]
     if first.get("lower") is not None:
         caveat_first.append(f"80% range {round(first['lower']):,} to {round(first['upper']):,}.")
     metrics = [
         metric(_forecast_metric("forecast_next_month", first["value"], "passengers", caveat_first),
-               f"Forecast enplaned passengers, {_month(first['month']):%B %Y}"),
+               f"Forecast enplaned passengers, {month_name(_month(first['month']))}"),
         metric(_forecast_metric("forecast_total", total, "passengers",
                                 [f"Sum of {len(points)} monthly forecasts."]),
-               f"Forecast enplaned passengers, {_month(points[0]['month']):%b %Y} to "
-               f"{_month(points[-1]['month']):%b %Y}"),
+               f"Forecast enplaned passengers, {month_label(_month(points[0]['month']))} to "
+               f"{month_label(_month(points[-1]['month']))}"),
     ]
     if prior:
         g = count("forecast_growth", _dec((total - prior) / prior), "fraction",
@@ -137,7 +137,7 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
                               "Forecast change against the same months a year earlier"))
     if recent:
         metrics.append(metric(count("last_actual", recent[-1][1], "passengers"),
-                              f"Actual enplaned passengers, {recent[-1][0]:%B %Y}"))
+                              f"Actual enplaned passengers, {month_name(recent[-1][0])}"))
     metrics += [
         metric(_accuracy("champion_wape_1", cm.get("wape_1"), retro),
                f"Backtest error one month ahead, {champion} (WAPE)"),
@@ -156,8 +156,8 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
                      if has_interval else
                      "No range is shown: there were too few backtest errors per horizon to calibrate one.")
     summary = (f"The published forecast for {name(a)} is {round(first['value']):,} enplaned passengers in "
-               f"{_month(first['month']):%B %Y} and {round(total):,} over {len(points)} month"
-               f"{'s' if len(points) != 1 else ''} to {_month(points[-1]['month']):%B %Y}")
+               f"{month_name(_month(first['month']))} and {round(total):,} over {len(points)} month"
+               f"{'s' if len(points) != 1 else ''} to {month_name(_month(points[-1]['month']))}")
     summary += (f", {_pct((total - prior) / prior)} {'above' if total >= prior else 'below'} the same months a "
                 "year earlier." if prior else ".")
     summary += (f" The model is {champion} ({MODEL_NAMES.get(champion, champion)}), chosen by backtest: "
@@ -167,7 +167,7 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
     summary += " It forecasts served traffic, not demand."
     return ToolResult(
         tool="forecast", status="ok",
-        title=f"Passenger forecast for {a.code}, {start:%B %Y} to {_add_months(end, -1):%B %Y}",
+        title=f"Passenger forecast for {a.code}, {month_name(start)} to {month_name(_add_months(end, -1))}",
         summary=summary,
         scope=ScopeView(airports=[a.code], start=start, end_exclusive=end, direction="outbound",
                         service="Enplaned passengers, all airlines (DataSF)",
@@ -182,7 +182,8 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
         sections=sections,
         assumptions=[
             "Enplaned passengers are passengers boarding flights at the airport, as reported to DataSF.",
-            f"The forecast was fitted on {_month(fc['train_start']):%B %Y} to {_month(fc['train_end']):%B %Y}, "
+            f"The forecast was fitted on {month_name(_month(fc['train_start']))} to "
+            f"{month_name(_month(fc['train_end']))}, "
             "the same training window the backtest validated.",
             interval_note,
         ],

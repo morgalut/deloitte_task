@@ -16,7 +16,7 @@ def compile_query(spec: QuerySpec, snapshot_id: UUID) -> tuple[str, dict[str, An
     subject, choice = spec.subject, spec.choice
     if not choice.dimensions:
         raise ValueError("at least one dimension is required")
-    if choice.limit < 1:
+    if spec.limit < 1:
         raise ValueError("limit must be at least 1")
 
     dimensions = [f"{subject.dimensions[d]} AS {d}" for d in choice.dimensions]
@@ -39,7 +39,7 @@ def compile_query(spec: QuerySpec, snapshot_id: UUID) -> tuple[str, dict[str, An
         "start": spec.start,
         "end": spec.end_exclusive,
         "states": list(spec.states),
-        "limit": choice.limit + 1,
+        "limit": spec.limit + 1,
     }
     if spec.airports:
         where.append("airport_code = ANY(:airports)")

@@ -107,7 +107,7 @@ def publish(cur: psycopg.Cursor, loads: list[Loaded], gaps: list[str]) -> tuple[
         s = coverage["sources"].setdefault(x.artifact.source_id, {"rows": 0, "rejected": 0, "partitions": []})
         s["rows"] += x.rows_out
         s["rejected"] += x.rows_rejected
-        s["partitions"].append({"key": x.artifact.partition, "rows": x.rows_out,
+        s["partitions"].append({"key": x.artifact.partition, "scope": x.scope, "rows": x.rows_out,
                                 "first": str(x.first) if x.first else None,
                                 "last": str(x.last) if x.last else None,
                                 "retrieved_at": x.artifact.retrieved_at.isoformat()})
