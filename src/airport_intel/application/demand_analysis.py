@@ -153,7 +153,8 @@ def _summary(a, period, sched, flown, gap, share, occupancy, peak, causes, total
         text = f"{when}, no scheduled passenger departures were reported for {name(a)}."
     else:
         text = (f"{when}, US airlines flew {flown:,} of {sched:,} scheduled passenger departures from {name(a)}, "
-                f"{gap:,} fewer than scheduled ({percent(share)}).")
+                + (f"{abs(gap):,} {'fewer' if gap > 0 else 'more'} than scheduled ({percent(abs(share))})." if gap
+                   else "as many as scheduled."))
     if occupancy is not None:
         text += f" Departing flights had {percent(occupancy)} of seats filled"
         if peak and peak.seats:

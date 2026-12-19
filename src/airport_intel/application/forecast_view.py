@@ -9,12 +9,12 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from airport_intel.application.periods import month_label, month_name, percent
+from airport_intel.application.periods import month_label, month_name, percent, period_label
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, metric, name
 from airport_intel.domain.answer import ChartSpec, Column, ScopeView, Section, Table, ToolResult
 from airport_intel.domain.contracts import MetricValue
-from airport_intel.domain.errors import UnknownAirport
+from airport_intel.domain.errors import PeriodNotCovered, UnknownAirport
 from airport_intel.domain.metrics import count
 
 MEASURE = "enplaned_passengers"
@@ -76,7 +76,8 @@ def _pct(x: float | None) -> str:
 
 
 def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: str,
-                  horizon: int = MAX_HORIZON) -> ToolResult:
+                  horizon: int = MAX_HORIZON, period: tuple[date, date] | None = None) -> ToolResult:
+    """The first `horizon` published months, or those inside `period` (start, exclusive end) when one was asked for."""
     code = airport_code.strip().upper()
     a = repo.get_airport(code)
     if a is None:
@@ -89,7 +90,7 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
     if not fc or not champion or not champ_points:
         return _missing(a, history, horizon)
 
-    points = sorted(champ_points, key=lambda p: _month(p["month"]))[:horizon]
+    points, period_notes = _select(sorted(champ_points, key=lambda p: _month(p["month"])), horizon, period)
     baseline = {_month(p["month"]): p["value"] for p in fc["points"].get(BASELINE, [])}
     start, end = _month(points[0]["month"]), _add_months(_month(points[-1]["month"]), 1)
     by_month = dict(history)
@@ -161,7 +162,7 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
     summary = (f"The published forecast for {name(a)} is {round(first['value']):,} enplaned passengers in "
                f"{month_name(_month(first['month']))} and {round(total):,} over {len(points)} month"
                f"{'s' if len(points) != 1 else ''} to {month_name(_month(points[-1]['month']))}")
-    summary += (f", {_pct((total - prior) / prior)} {'above' if total >= prior else 'below'} the same months a "
+    summary += (f", {_pct(abs(total - prior) / prior)} {'above' if total >= prior else 'below'} the same months a "
                 "year earlier." if prior else ".")
     summary += (f" The model is {champion} ({MODEL_NAMES.get(champion, champion)}), chosen by backtest: "
                 f"{_pct(cm.get('wape_12'))} average error 1 to 12 months ahead")
@@ -184,6 +185,7 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
                         y=["actual", "forecast"], kind="count"),
         sections=sections,
         assumptions=[
+            *period_notes,
             "Enplaned passengers are passengers boarding flights at the airport, as reported to DataSF.",
             f"The forecast was fitted on {month_name(_month(fc['train_start']))} to "
             f"{month_name(_month(fc['train_end']))}, "
@@ -191,6 +193,23 @@ def forecast_view(repo: AnalyticsRepository, snapshot_id: UUID, airport_code: st
             interval_note,
         ],
         limitations=LIMITATIONS, evidence=dedupe(evidence))
+
+
+def _select(points: list[dict], horizon: int, period: tuple[date, date] | None) -> tuple[list[dict], list[str]]:
+    """The published months to show, and a note when they are not the months that were asked for."""
+    if period is None:
+        return points[:horizon], []
+    start, end = period
+    first, last = _month(points[0]["month"]), _month(points[-1]["month"])
+    published, asked = period_label(first, _add_months(last, 1)), period_label(start, end)
+    if end <= first:  # often the period of an earlier question; the months ahead are still useful
+        return points[:horizon], [f"The forecast covers months after the loaded data, not {asked}."]
+    chosen = [p for p in points if start <= _month(p["month"]) < end]
+    if not chosen:
+        raise PeriodNotCovered(f"No forecast is published for {asked}. Available: {published}. Longer-term planning "
+                               "should use the FAA Terminal Area Forecast.")
+    whole = start >= first and end <= _add_months(last, 1)
+    return chosen, [] if whole else [f"Only part of {asked} is covered: forecasts are published for {published}."]
 
 
 def _comparison(bt: dict, champion: str) -> Section:
@@ -201,18 +220,23 @@ def _comparison(bt: dict, champion: str) -> Section:
     rows = [{"model": f"{mid}: {MODEL_NAMES.get(mid, mid)}", "role": role(mid),
              "wape_1": bt[mid].get("wape_1"), "wape_12": bt[mid].get("wape_12"),
              "bias": bt[mid].get("bias"), "mase": bt[mid].get("mase"),
+             "windows": bt[mid].get("windows_12"),
+             "compared": {True: "Yes", False: "No, other months"}.get(bt[mid].get("eligible"), "Not recorded"),
              "folds": bt[mid].get("folds"), "rejected": bt[mid].get("rejected")} for mid in order]
     return Section(
         title="Backtest comparison of every model",
         note="Each model was refitted at every forecast origin on earlier months only. WAPE is the total "
              "absolute error divided by total passengers; bias is positive when a model forecast too many. "
-             "The 1-12 month figures pool overlapping 12-month windows, so they are not independent tests.",
+             "The 1-12 month figures pool overlapping 12-month windows, so they are not independent tests. "
+             "A model rejected too often is not compared: its 1-12 month figures cover its own months.",
         table=Table(columns=[
             Column(key="model", label="Model", kind="text"), Column(key="role", label="Role", kind="text"),
             Column(key="wape_1", label="Error 1 month ahead (WAPE)", kind="percent"),
             Column(key="wape_12", label="Error 1-12 months ahead (WAPE)", kind="percent"),
             Column(key="bias", label="Bias 1-12 months ahead", kind="percent"),
             Column(key="mase", label="Error vs seasonal naive (MASE)", kind="number"),
+            Column(key="windows", label="12-month windows", kind="count"),
+            Column(key="compared", label="Compared on the same months", kind="text"),
             Column(key="folds", label="Origins evaluated", kind="count"),
             Column(key="rejected", label="Origins rejected", kind="count")], rows=rows))
 

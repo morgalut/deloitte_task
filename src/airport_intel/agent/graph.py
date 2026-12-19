@@ -128,8 +128,14 @@ def check_scope(state: AgentState, runtime: Context) -> dict:
         if codes and plan.region:
             return _ask(state, plan, "Should the table cover the named airports or the whole region?")
     notes = assumed_aliases(state["question"], codes)
+    if plan.region and plan.intent not in ("rank", "query"):
+        notes.append(f"This analysis covers the named airports only; the region '{plan.region}' was not used.")
+        plan = plan.model_copy(update={"region": None})
     if plan.intent == "rank":
         plan = plan.model_copy(update={"region": plan.region or DEFAULT_REGION, "airports": []})
+        if codes:
+            notes.append(f"The ranking covers every qualifying airport of {plan.region}; it was not limited to "
+                         f"{', '.join(codes)}.")
         if (plan.start_month, plan.end_month) != (1, 12):
             notes.append(f"The ranking always covers a full year, here {plan.year}.")
             plan = plan.model_copy(update={"start_month": 1, "end_month": 12})

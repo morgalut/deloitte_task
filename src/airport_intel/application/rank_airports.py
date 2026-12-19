@@ -16,6 +16,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+from airport_intel.application.analytics.statistics import delay_record_coverage
 from airport_intel.application.periods import cell, percent
 from airport_intel.application.ports import AnalyticsRepository
 from airport_intel.application.results import dedupe, metric, name
@@ -149,7 +150,7 @@ def screen_airports(repo: AnalyticsRepository, snapshot_id: UUID, airports: list
     for a in eligible:
         n, p = now[a.airport_id], before.get(a.airport_id, {})
         d = delays.get(a.airport_id)
-        cov = Decimal(d.reported) / n["performed"] if d and n["performed"] else Decimal(0)
+        cov = (delay_record_coverage(d.reported, d.cancelled, n["performed"]) if d else None) or Decimal(0)
         f0, f5 = forecast.get((a.code, year)), forecast.get((a.code, year + FORECAST_YEARS))
         values[a.airport_id] = {
             "growth": growth("passenger_growth", n["passengers"], p.get("passengers")).value,

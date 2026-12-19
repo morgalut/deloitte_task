@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from decimal import Decimal
 from uuid import UUID
 
 from airport_intel.application.analytics.statistics import (
     cancellation_rate,
     delay_rate,
+    delay_record_coverage,
     mean_delay_when_delayed,
     seat_occupancy,
 )
@@ -67,7 +67,7 @@ def compare_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_co
             "departure_delay": cell(m["departure_delay"].value), "arrival_delay": cell(m["arrival_delay"].value),
             "cancellations": cell(m["cancellations"].value), "delay_minutes": cell(m["delay_minutes"].value),
             "occupancy": cell(m["occupancy"].value),
-            "coverage": cell(Decimal(d.reported) / performed) if d and performed else None,
+            "coverage": cell(delay_record_coverage(d.reported, d.cancelled, performed)) if d else None,
         })
 
     all_facts = {a.code: repo.verified_facts(a.code) for a in airports}
@@ -106,7 +106,7 @@ def compare_airports(repo: AnalyticsRepository, *, snapshot_id: UUID, airport_co
             "Delayed means 15 minutes or more behind schedule, the US Department of Transportation definition.",
             "Delay rates count only flights that operated and were not diverted; cancellation rates count all "
             "reported flights.",
-            "Both airports are measured over the same months with the same definitions.",
+            "All airports are measured over the same months with the same definitions.",
         ],
         limitations=[
             "Delay records cover domestic flights of the larger US airlines only; the last column shows how "

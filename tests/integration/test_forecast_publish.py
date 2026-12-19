@@ -76,6 +76,23 @@ def test_publish_and_read_back(engines, snapshot):
     assert repo.latest_forecast(snapshot, CODE, MEASURE) is None
 
 
+def test_two_publishers_at_once_leave_one_published(engines, snapshot):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = ForecastStore(engines[0])
+    bundle = build_forecast(synthetic(), [SeasonalNaive()], (date(2022, 1, 1), date(2024, 12, 1)))
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: store.publish(snapshot, bundle, "test"), range(8)))
+        with psycopg.connect(Settings().database_url.replace("+psycopg", "")) as c:
+            published = c.execute("SELECT count(*) FROM forecast.run WHERE airport_code = %s AND status = 'published'",
+                                  (CODE,)).fetchone()[0]
+        assert published == 1
+    finally:
+        with psycopg.connect(Settings().database_url.replace("+psycopg", "")) as c:
+            c.execute("DELETE FROM forecast.run WHERE airport_code = %s", (CODE,))
+
+
 def test_monthly_passengers_and_sfo_view(engines, snapshot):
     repo = PostgresAnalyticsRepository(engines[1])
     rows = repo.monthly_passengers(snapshot, "SFO")

@@ -128,3 +128,10 @@ def test_invalid_database_url_returns_failure_before_engine_exists(monkeypatch, 
     monkeypatch.setattr(setup, "create_engine", Mock(side_effect=ArgumentError("Invalid database URL")))
     assert setup.main() == 1
     assert "Invalid database URL" in capsys.readouterr().err
+
+
+def test_setup_and_forecast_publishing_use_different_locks():
+    """Setup holds its lock while the forecast script publishes, so sharing one would never finish."""
+    from airport_intel.infrastructure.database.forecast_store import PUBLISH_LOCK
+
+    assert PUBLISH_LOCK not in (setup.SETUP_LOCK, 712001)

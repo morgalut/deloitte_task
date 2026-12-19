@@ -10,7 +10,7 @@ from airport_intel.application.forecast_view import MEASURE, forecast_view
 from airport_intel.domain.airport import Airport
 from airport_intel.domain.answer import ToolResult
 from airport_intel.domain.contracts import Evidence
-from airport_intel.domain.errors import AnalysisError, UnknownAirport
+from airport_intel.domain.errors import AnalysisError, PeriodNotCovered, UnknownAirport
 from airport_intel.presentation.api.deps import ForecastRequest, plan_of
 
 SID = UUID(int=1)
@@ -128,3 +128,49 @@ def test_horizon_out_of_range_is_explained(horizon):
         run_tool(FakeRepo(stored()), SID, Plan(intent="forecast", airports=["SFO"], horizon_months=horizon))
     with pytest.raises(ValueError):
         ForecastRequest.model_validate({"tool": "forecast", "args": {"airport": "SFO", "horizon": horizon}})
+
+
+def ask(**plan) -> ToolResult:
+    return run_tool(FakeRepo(stored()), SID, Plan(intent="forecast", airports=["SFO"], **plan))
+
+
+def months_of(r: ToolResult) -> list[str]:
+    return [row["month"] for row in r.table.rows if row["forecast"] is not None]
+
+
+def test_only_the_requested_months_are_shown():
+    r = ask(year=2027, start_month=2, end_month=4)
+    assert months_of(r) == ["Feb 2027", "Mar 2027", "Apr 2027"] and r.scope.start == date(2027, 2, 1)
+    assert not any("covered" in a for a in r.assumptions)
+
+
+def test_a_partly_published_year_says_so():
+    r = ask(year=2027)
+    assert len(months_of(r)) == 8 and "Only part of 2027 is covered" in r.assumptions[0]
+
+
+def test_a_year_without_a_published_forecast_is_refused():
+    with pytest.raises(PeriodNotCovered, match="No forecast is published for 2028. Available: September 2026 to"):
+        ask(year=2028)
+
+
+def test_past_and_default_periods_show_the_months_ahead():
+    assert len(months_of(ask())) == 12 and len(months_of(ask(horizon_months=3))) == 3
+    r = ask(year=2024)
+    assert len(months_of(r)) == 12 and "not 2024" in r.assumptions[0]
+
+
+def test_a_falling_forecast_has_no_double_negative():
+    fc = stored()
+    for p in fc["points"]["SD"]:
+        p["value"] = 1_000_000.0
+    summary = forecast_view(FakeRepo(fc), SID, "SFO", 12).summary
+    assert "% below the same months" in summary and "-" not in summary.split("below")[0]
+
+
+def test_models_measured_on_other_months_are_marked():
+    fc = stored()
+    for mid, eligible in (("SN", True), ("SD", True), ("RCSN", False)):
+        fc["backtest"][mid] = fc["backtest"][mid] | {"eligible": eligible, "windows_12": 33}
+    rows = forecast_view(FakeRepo(fc), SID, "SFO", 12).sections[0].table.rows
+    assert [(r["windows"], r["compared"]) for r in rows] == [(33, "Yes"), (33, "Yes"), (33, "No, other months")]

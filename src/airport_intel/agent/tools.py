@@ -41,13 +41,16 @@ def _demand(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolRes
 
 def _forecast(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:
     """Reads the published forecast; no model is fitted while answering."""
-    from airport_intel.agent.plan import MAX_HORIZON
+    from airport_intel.agent.plan import DEFAULT_YEAR, MAX_HORIZON
     from airport_intel.application.forecast_view import forecast_view
 
     if not 1 <= plan.horizon_months <= MAX_HORIZON:
         raise AnalysisError(f"Forecasts cover 1 to {MAX_HORIZON} months ahead. Longer-term planning should use "
                             "the FAA Terminal Area Forecast.")
-    return forecast_view(repo, snapshot_id, plan.airports[0], plan.horizon_months)
+    # The default year in full means that no period was named.
+    default = (plan.year, plan.start_month, plan.end_month) == (DEFAULT_YEAR, 1, 12)
+    return forecast_view(repo, snapshot_id, plan.airports[0], plan.horizon_months,
+                         None if default else plan.period())
 
 
 def _query(repo: AnalyticsRepository, snapshot_id: UUID, plan: Plan) -> ToolResult:

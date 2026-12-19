@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 
 from airport_intel.application.forecasting.publish import ForecastBundle
 
+PUBLISH_LOCK = 712003
 
 def _json(value) -> str:
     def clean(v):
@@ -38,6 +39,9 @@ class ForecastStore:
         key = {"sid": snapshot_id, "code": bundle.airport_code, "measure": bundle.measure}
         with self._engine.begin() as c:
             if status == "published":
+                # One publisher at a time, or two could each supersede the old run and both stay published.
+                # Not 712001 (ingest) or 712002: scripts/setup.py holds that one while it runs the forecast.
+                c.execute(text("SELECT pg_advisory_xact_lock(:lock)"), {"lock": PUBLISH_LOCK})
                 c.execute(text("""UPDATE forecast.run SET status = 'superseded'
                                   WHERE snapshot_id = :sid AND airport_code = :code AND measure = :measure
                                     AND status = 'published'"""), key)

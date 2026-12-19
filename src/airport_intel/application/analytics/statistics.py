@@ -1,6 +1,8 @@
 """Traffic and punctuality KPIs on already aggregated counts (design section 6)."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 from airport_intel.domain.contracts import MetricValue
 from airport_intel.domain.metrics import DelayTotals, Movement, Number, count, ratio
 
@@ -25,6 +27,12 @@ def scheduled_shortfall(scheduled: Number, performed: Number, *,
 def cancellation_rate(cancelled: Number, reported: Number, **kw) -> MetricValue:
     """Both counts come from the same On-Time records; `reported` includes the cancelled flights."""
     return ratio("cancellation_rate", cancelled, reported, **kw)
+
+
+def delay_record_coverage(reported: int, cancelled: int, performed: int | None) -> Decimal | None:
+    """Share of an airport's flown departures that have a delay record. T-100 counts flown departures only, so
+    cancelled flights are taken off the reported ones; otherwise the share can pass 100%."""
+    return Decimal(reported - cancelled) / performed if performed else None
 
 
 def delay_rate(movement: Movement, t: DelayTotals, **kw) -> MetricValue:

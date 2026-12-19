@@ -268,3 +268,11 @@ def test_choices_that_do_not_fit_ask_and_keep_the_plan():
 def test_query_plans_accept_only_registered_names(query):
     with pytest.raises(ValidationError):
         Plan.model_validate({"intent": "query", "query": query})
+
+
+def test_choices_that_an_analysis_cannot_use_are_named(calls):
+    final, _, _ = run("How does Anchorage rank?", FakeModel({"intent": "rank", "airports": ["ANC"]}, EXPLANATION))
+    assert calls[0].airports == [] and "was not limited to ANC" in " ".join(final["answer"].notes)
+    final, _, _ = run("Compare", FakeModel({"intent": "compare", "airports": ["ANC", "BOS"], "region": "New England"},
+                                           EXPLANATION))
+    assert "'New England' was not used" in " ".join(final["answer"].notes) and final["next_plan"]["region"] is None

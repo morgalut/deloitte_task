@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from airport_intel.application.compare_airports import compare_airports
 from airport_intel.application.demand_analysis import analyze_demand
 from airport_intel.application.ports import Punctuality, Traffic
 from airport_intel.application.rank_airports import rank_airports
@@ -77,3 +78,34 @@ def test_official_future_growth_is_never_labeled_observed(available, state):
     metric = next(m for m in result.metrics if m.metric_id == "faa_forecast_growth")
     assert metric.state == state
     assert (metric.value is None) == (not available)
+
+
+@pytest.mark.parametrize("flown,words", [(990, "10 fewer than scheduled (1.0%)"),
+                                         (1010, "10 more than scheduled (1.0%)"),
+                                         (1000, "as many as scheduled.")])
+def test_departures_against_the_schedule_read_naturally(flown, words):
+    repo = repo_with()
+    repo.monthly_traffic.side_effect = lambda sid, ids, start, end: [
+        Traffic(1, start, 120000, 140000, flown, 1000, flown, 0)]
+    result = analyze_demand(repo, snapshot_id=uuid4(), airport_code="BDL", start=date(2025, 1, 1),
+                            end_exclusive=date(2026, 1, 1))
+    assert words in result.summary and "-" not in result.summary.split("Departing flights")[0]
+
+
+def test_cancelled_flights_do_not_count_as_flown_departures_with_delay_records():
+    repo = repo_with()
+    # 1,040 reported, 40 of them cancelled, against 1,000 flown: complete coverage, not 104%.
+    repo.punctuality.return_value = {1: Punctuality(
+        1, 1040, 40, DelayTotals(1000, 100, Decimal(1500), Decimal(1500)))}
+    result = compare_airports(repo, snapshot_id=uuid4(), airport_codes=["BDL", "BOS"], start=date(2025, 1, 1),
+                              end_exclusive=date(2026, 1, 1))
+    assert [r["coverage"] for r in result.table.rows] == [1.0, 1.0]
+    assert "All airports are measured" in " ".join(result.assumptions)
+
+
+def test_ranking_delay_gate_uses_flown_departures():
+    repo = repo_with()
+    # 510 reported but 490 flown of 1,000: below the half that a delay rate needs.
+    repo.punctuality.return_value = {1: Punctuality(
+        1, 510, 20, DelayTotals(490, 100, Decimal(1500), Decimal(1500)))}
+    assert rank_airports(repo, snapshot_id=uuid4()).table.rows == []
