@@ -55,7 +55,7 @@ openssl rand -hex 24   # airport_query
    project reference is in the address of the dashboard page:
 
 ```bash
-cd airport-intelligence
+cd deloitte_task   # the folder of the repository
 read -rsp "Owner password: " OWNER; echo
 read -rsp "airport_reader password: " AIRPORT_READER_PASSWORD; echo
 read -rsp "airport_query password: " AIRPORT_QUERY_PASSWORD; echo

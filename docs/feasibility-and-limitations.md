@@ -58,7 +58,7 @@ The page lists this under "Which data is loaded".
 - Gemini can be overloaded or reach its rate limit. The example questions then still work.
 - Voice uses the browser's own features. Where they are missing, the buttons are hidden. Some browsers send speech
   to their own online service.
-- There are no user accounts, so it should not be exposed to a network as it is.
+- There are no user accounts. The live version is a demonstration with public data, not ready for real use.
 
 ## Left out on purpose
 

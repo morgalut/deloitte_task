@@ -4,7 +4,30 @@ A chat app for an airport investment analyst. It answers questions about US airp
 data and shows, for every answer, the airports and period covered, the assumptions, the limitations and the
 sources.
 
-It answers six kinds of question:
+- **Try it:** <https://airport-intelligence-app.web.app>. After a break the first answer takes about a minute longer.
+- **Install it:** three commands, see [Run it locally](#run-it-locally).
+- **Design document:** [docs/architecture.md](docs/architecture.md), with the full scoring method in
+  [docs/scoring-policy.md](docs/scoring-policy.md).
+
+## How it meets the assignment
+
+| Asked for | Where |
+|---|---|
+| Public APIs for airport and aviation data | [Data](#data): BTS, FAA, DataSF and NOAA |
+| Ranking or comparison by a defined KPI, with deterministic scoring | [Screening score](#screening-score-screen-v1), calculated in Python |
+| Clear reasoning | Every answer shows its figures, assumptions, limitations and sources; a ranking also shows the points behind each score |
+| Follow-up questions | In the same chat, for example "why is it first?" |
+| Chat interface, voice as a bonus | `frontend/`, with "Speak" and "Read aloud" |
+| Assumptions, uncertainty and scope | [Assumptions and uncertainty](#assumptions-and-uncertainty), [feasibility and limitations](docs/feasibility-and-limitations.md) |
+| Design document: scoring | [Scoring in short](docs/architecture.md#scoring-in-short), [scoring policy](docs/scoring-policy.md) |
+| Design document: key trade-offs | [Main trade-offs](docs/architecture.md#main-trade-offs) |
+| Design document: where and how AI is used | [Where AI is used](docs/architecture.md#where-ai-is-used) |
+
+**"Most profitable" is answered only in part.** Public data shows where traffic presses on an airport and how large a
+project passenger fees could repay. It does not show construction cost, revenue or terminal capacity, so the app
+gives no profit figure and says why.
+
+## What it answers
 
 | Example question | What the app calculates |
 |---|---|
@@ -114,6 +137,20 @@ If the server exits before recovery, the existing dead-owner cleanup marks the u
 - **Latent demand is not estimated.** Public records only show trips that happened; the SFO answer explains
   what data would be needed.
 
+### Assumptions and uncertainty
+
+| Topic | Assumption | How uncertain it is |
+|---|---|---|
+| "LA" | Means LAX, and the answer says so | Name another airport to change it |
+| Long-haul | 3,000 miles or more, nonstop | No official definition: 2,500 and 3,500 miles are shown too |
+| Congestion | Delays and cancellations | Crowding inside terminals is not measured |
+| Expansion score | Four indicators, 25% each | An engineering choice: the rank range shows what other weights would change |
+| Unmet demand | Not estimated, only related signals | Trips never booked leave no record |
+| Project size | $4.50 fee, 20 years, 5% interest, all FAA growth happens | Optimistic, so three cases are shown and all values can be changed |
+| Forecast | SFO only, up to 12 months | 80% range; 5.0% average error in the backtest |
+
+Scope: the six New England states, Alaska and California, traffic for 2024 and 2025, delays for 2025.
+
 ### Passenger forecast
 
 `scripts/forecast.py` forecasts SFO's monthly boarding passengers, the only airport here with a long monthly
@@ -188,12 +225,18 @@ Checked against independent measurements (`tests/integration/`):
 
 ### Everything in Docker
 
-Docker runs the whole app and needs no local Python or Node. From the repository directory:
+You need Git, Docker with Compose 2.24 or newer, and about 5 GB of free disk space. Local Python or Node is not
+needed. Ports 5173, 5443, 8000 and 5440 must be free.
 
 ```bash
-cp .env.example .env            # first time only; set GEMINI_API_KEY for free-text questions
+git clone https://github.com/morgalut/deloitte_task.git
+cd deloitte_task
+cp .env.example .env            # first time only
 docker compose up --build -d
 ```
+
+To type your own questions, put a Gemini key ([Google AI Studio](https://aistudio.google.com/apikey)) into `.env` as
+`GEMINI_API_KEY=...` before the last command. Without one, the example questions still work.
 
 Then open **http://localhost:5173**. API documentation is at **http://localhost:8000/docs**.
 
@@ -219,8 +262,8 @@ Startup runs in this order:
    forecasting code (including the CLI's model choices and defaults). Otherwise, it reuses the existing forecast.
 5. Setup exits. `backend` starts only if setup succeeded, and `frontend` once the backend is ready.
 
-First startup needs internet access for image/package builds and any uncached public data, and can take
-several minutes or longer for downloads and forecast backtesting. An exited `setup` container with code
+**The first start took 13 and 23 minutes in two tests**, almost all of it downloading about 360 MB from slow public
+servers, so please wait for `setup` to finish. It needs internet access. An exited `setup` container with code
 **0** is expected. On later starts, an existing snapshot and matching forecast avoid downloads and model
 fitting. If the page does not open, look at setup first, then retry:
 
@@ -272,7 +315,7 @@ On an iPhone, use "Speak" in Safari itself if it does not work from the home scr
 
 ### In the cloud
 
-Live: <https://airport-intelligence-app.web.app>. After a break the first answer takes about a minute longer.
+The live version runs this way. There is no login, so anyone with the link can use it.
 
 [docs/deployment.md](docs/deployment.md) explains how to run the page on Firebase Hosting, the backend on Render and
 the database on Supabase.
@@ -282,12 +325,12 @@ the database on Supabase.
 For development. Ports 8000 and 5173 must be free: run `docker compose stop frontend backend` first. Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 22.
 
 ```bash
-cd airport-intelligence
+cd deloitte_task                  # the folder of the repository
 cp .env.example .env              # then add GEMINI_API_KEY (optional: the example questions work without it)
 docker compose up -d --wait postgres # PostgreSQL only, on 127.0.0.1:5440
 uv sync                           # Python 3.12 and packages
 uv run alembic upgrade head       # create the tables and the accounts airport_reader and airport_query
-uv run python -m scripts.ingest   # download and load the data: first run about 3 minutes, then about 2 seconds
+uv run python -m scripts.ingest   # download and load the data: first run 10 to 25 minutes, later runs seconds
 uv run python scripts/forecast.py # backtest the models and publish the SFO forecast
 ```
 
@@ -316,6 +359,8 @@ API documentation with a "Try it out" button for every endpoint: http://127.0.0.
 | `DATABASE_URL` | Owner account: migrations, ingest, runs and events |
 | `DATABASE_READONLY_URL` | Read-only account `airport_reader` used by the calculations. For another password, run the migration with `AIRPORT_READER_PASSWORD=...` and use the same one here. |
 | `DATABASE_QUERY_URL` | Account `airport_query` for query tables. For another password, run the migration with `AIRPORT_QUERY_PASSWORD=...` and use the same one here. |
+| `DATABASE_TIMEOUT_SECONDS`, `QUERY_TIMEOUT_SECONDS` | Longest time for one database statement: 15 s, and 3 s for query tables. A small cloud database needs more. |
+| `FRONTEND_ORIGIN` | Address of the page when it is not served together with the API, default `http://localhost:5173`. Several are separated by commas. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional tracing. With both keys set, each question becomes one Langfuse trace holding its steps and model calls (prompt, reply, model, tokens, time, errors), grouped by conversation. |
 
 If BTS is down, download the ZIP by hand from the BTS page and import it:

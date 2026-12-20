@@ -127,8 +127,8 @@ forecast.
 - User text is passed to the model as marked data. Even if an instruction hidden in it worked, the model can
   only choose another analysis: it has no SQL, no tools and no way to place a figure in the answer.
 - Keys live only in `.env`, which is not in git.
-- **Not included:** user accounts, rate limits per user and HTTPS. They are needed before the app is exposed to
-  a network.
+- **Not included:** user accounts and rate limits per user. The live version is a demonstration: anyone with the link
+  can use it and its model quota. Both are needed before real use.
 
 ## Main trade-offs
 
@@ -139,4 +139,5 @@ forecast.
 | PostgreSQL for data, runs and events | One system to run | Not meant for very large data |
 | Fee scenario instead of a profit figure | Speaks to the investment question without invented costs | It is not a return on investment |
 | Voice in the browser only | No audio passes through this app | Depends on the browser, and some use their own online service |
+| A live demo on free cloud plans | Can be tried without installing | Slower, starts up after a break, and has no login |
 | Forecasts published offline | Fast and repeatable | Someone must run the script after new data |
