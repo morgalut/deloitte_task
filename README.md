@@ -5,7 +5,7 @@ data and shows, for every answer, the airports and period covered, the assumptio
 sources.
 
 - **Try it:** <https://airport-intelligence-app.web.app>. After a break the first answer takes about a minute longer.
-- **Install it:** three commands, see [Run it locally](#run-it-locally).
+- **Install it:** four commands with Docker, see [Run it locally](#run-it-locally).
 - **Design document:** [docs/architecture.md](docs/architecture.md), with the full scoring method in
   [docs/scoring-policy.md](docs/scoring-policy.md).
 
